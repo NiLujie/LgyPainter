@@ -16,6 +16,7 @@ from config import (
 from key_pool import KeyPool, KeyPoolError
 from image_utils import download_image
 from task_store import TaskStore
+from video_client import fetch_video_result, poll_video_task, submit_video_task
 
 logger = logging.getLogger(__name__)
 
@@ -131,6 +132,63 @@ def generate_and_wait(model: str, prompt: str, size: str,
         if lease:
             lease.release(success=True)
         return task_id, images, message
+
+
+def _submit_video_from_pool(payload: dict):
+    if not len(key_pool):
+        raise KeyPoolError("服务端未配置 API Key 池")
+    last_error: Exception | None = None
+    for attempt in range(len(key_pool)):
+        lease = key_pool.acquire(timeout=KEY_ACQUIRE_TIMEOUT_SECONDS)
+        try:
+            task_id = submit_video_task(lease.secret, payload)
+        except Exception as exc:
+            lease.release(success=False, error=exc)
+            last_error = exc
+            if not _should_retry_submit(exc) or attempt == len(key_pool) - 1:
+                raise
+            logger.warning("Key %s 提交视频失败，尝试池中其他 Key: %s", lease.key_id, exc)
+            continue
+        try:
+            task_store.bind(task_id, lease.key_id)
+        except Exception as exc:
+            lease.release(success=False, error=exc)
+            logger.exception("视频任务 %s 已提交，但保存 Key 绑定失败", task_id)
+            raise
+        return task_id, lease
+    raise last_error or KeyPoolError("没有可用的 API Key")
+
+
+def generate_video_and_wait(
+    payload: dict, save_dir: str,
+    on_submitted: Callable[[str, str], None] | None = None,
+) -> tuple[str, list[str], str]:
+    """提交视频并等待完成，完整生命周期固定使用同一个 Key。"""
+    task_id, lease = _submit_video_from_pool(payload)
+    try:
+        if on_submitted:
+            on_submitted(task_id, lease.key_id)
+        poll_video_task(lease.secret, task_id)
+        result = fetch_video_result(lease.secret, task_id, save_dir)
+        task_store.update_status(task_id, "completed")
+    except Exception as exc:
+        try:
+            task_store.update_status(task_id, "failed")
+        except Exception:
+            logger.exception("更新视频任务 %s 的失败状态时出错", task_id)
+        lease.release(success=False, error=exc)
+        raise
+    lease.release(success=True)
+    return task_id, [result], "视频生成完成"
+
+
+def resume_video_and_wait(task_id: str, key_id: str, save_dir: str) -> tuple[str, list[str], str]:
+    """应用重启后使用原 Key 恢复等待已提交的视频任务。"""
+    with key_pool.lease(timeout=KEY_ACQUIRE_TIMEOUT_SECONDS, key_id=key_id) as lease:
+        poll_video_task(lease.secret, task_id)
+        result = fetch_video_result(lease.secret, task_id, save_dir)
+    task_store.update_status(task_id, "completed")
+    return task_id, [result], "已恢复并完成视频任务"
 
 
 def query_managed_task(task_id: str, fallback_api_key: str = ""):

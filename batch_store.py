@@ -39,6 +39,7 @@ class BatchStore:
                     CREATE TABLE IF NOT EXISTS batches (
                         id TEXT PRIMARY KEY,
                         kind TEXT NOT NULL,
+                        media_type TEXT NOT NULL DEFAULT 'image',
                         title TEXT NOT NULL,
                         model TEXT NOT NULL,
                         size TEXT NOT NULL,
@@ -49,6 +50,7 @@ class BatchStore:
                         cancelled INTEGER NOT NULL DEFAULT 0,
                         cancel_requested INTEGER NOT NULL DEFAULT 0,
                         output_dir TEXT NOT NULL,
+                        request_json TEXT NOT NULL DEFAULT '{}',
                         error TEXT NOT NULL DEFAULT '',
                         created_at REAL NOT NULL,
                         started_at REAL,
@@ -62,6 +64,7 @@ class BatchStore:
                         position INTEGER NOT NULL,
                         prompt TEXT NOT NULL,
                         references_json TEXT NOT NULL DEFAULT '[]',
+                        options_json TEXT NOT NULL DEFAULT '{}',
                         status TEXT NOT NULL,
                         provider_task_id TEXT,
                         key_id TEXT,
@@ -81,6 +84,20 @@ class BatchStore:
                     ON generation_items(batch_id, status, position);
                     """
                 )
+                # 兼容已存在的图片任务数据库，迁移只增加带默认值的列。
+                batch_columns = {
+                    row[1] for row in conn.execute("PRAGMA table_info(batches)")}
+                if "media_type" not in batch_columns:
+                    conn.execute(
+                        "ALTER TABLE batches ADD COLUMN media_type TEXT NOT NULL DEFAULT 'image'")
+                if "request_json" not in batch_columns:
+                    conn.execute(
+                        "ALTER TABLE batches ADD COLUMN request_json TEXT NOT NULL DEFAULT '{}'")
+                item_columns = {
+                    row[1] for row in conn.execute("PRAGMA table_info(generation_items)")}
+                if "options_json" not in item_columns:
+                    conn.execute(
+                        "ALTER TABLE generation_items ADD COLUMN options_json TEXT NOT NULL DEFAULT '{}'")
                 conn.execute("PRAGMA optimize")
             self._initialized = True
 
@@ -89,34 +106,39 @@ class BatchStore:
         if row is None:
             return None
         item = dict(row)
-        for field in ("references_json", "result_paths_json"):
+        for field in ("references_json", "result_paths_json", "request_json", "options_json"):
             if field in item:
                 item[field.removesuffix("_json")] = json.loads(item.pop(field) or "[]")
         item["cancel_requested"] = bool(item.get("cancel_requested", 0))
         return item
 
     def create_batch(self, kind: str, title: str, model: str, size: str,
-                     output_dir: str, items: list[dict]) -> str:
+                     output_dir: str, items: list[dict], media_type: str = "image",
+                     request: dict | None = None) -> str:
         self.initialize()
         batch_id = f"batch_{uuid.uuid4().hex[:12]}"
         now = time.time()
         with self._connect() as conn:
             conn.execute(
                 """INSERT INTO batches(
-                    id, kind, title, model, size, status, total, output_dir,
-                    created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)""",
-                (batch_id, kind, title, model, size, len(items), output_dir, now, now),
+                    id, kind, media_type, title, model, size, status, total,
+                    output_dir, request_json, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?)""",
+                (
+                    batch_id, kind, media_type, title, model, size, len(items),
+                    output_dir, json.dumps(request or {}), now, now,
+                ),
             )
             conn.executemany(
                 """INSERT INTO generation_items(
-                    id, batch_id, position, prompt, references_json, status,
-                    created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)""",
+                    id, batch_id, position, prompt, references_json, options_json,
+                    status, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)""",
                 [
                     (
                         f"item_{uuid.uuid4().hex[:16]}", batch_id, index,
-                        item["prompt"], json.dumps(item.get("references", [])), now, now,
+                        item["prompt"], json.dumps(item.get("references", [])),
+                        json.dumps(item.get("options", {})), now, now,
                     )
                     for index, item in enumerate(items, 1)
                 ],
@@ -273,10 +295,20 @@ class BatchStore:
         now = time.time()
         with self._connect() as conn:
             conn.execute(
+                """UPDATE generation_items SET status='pending',
+                   error='应用重启后将继续查询原视频任务', updated_at=?
+                   WHERE status='running' AND provider_task_id IS NOT NULL
+                   AND key_id IS NOT NULL AND batch_id IN (
+                       SELECT id FROM batches WHERE media_type='video'
+                   )""", (now,))
+            conn.execute(
                 """UPDATE generation_items SET status='failed',
                    error='应用重启中断了本地等待，可在任务中心重试', completed_at=?, updated_at=?
                    WHERE status='running'""", (now, now))
             conn.execute(
+                """UPDATE batches SET status='queued', error='', completed_at=NULL, updated_at=?
+                   WHERE status='running' AND media_type='video'""", (now,))
+            conn.execute(
                 """UPDATE batches SET status='failed',
                    error='应用重启中断，请检查并重试失败项', completed_at=?, updated_at=?
-                   WHERE status='running'""", (now, now))
+                   WHERE status='running' AND media_type!='video'""", (now, now))

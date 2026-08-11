@@ -74,11 +74,12 @@ class WebApiTests(unittest.TestCase):
     def test_config_exposes_fixed_capacity(self):
         response = self.client.get("/api/config")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["limits"], {
-            "max_active_batches": 2,
-            "generation_concurrency_per_batch": 5,
-            "max_images_per_batch": 1000,
-        })
+        limits = response.json()["limits"]
+        self.assertEqual(limits["max_active_batches"], 2)
+        self.assertEqual(limits["generation_concurrency_per_batch"], 5)
+        self.assertEqual(limits["max_images_per_batch"], 1000)
+        self.assertEqual(limits["video_concurrency_per_batch"], 2)
+        self.assertEqual(limits["max_videos_per_batch"], 50)
 
     def test_create_and_cancel_queued_batch(self):
         response = self.client.post("/api/batches", json={
@@ -99,6 +100,23 @@ class WebApiTests(unittest.TestCase):
         stored = self.store.get_batch(batch["id"], include_items=True)
         self.assertEqual(stored["status"], "cancelled")
         self.assertTrue(all(item["status"] == "cancelled" for item in stored["items"]))
+
+    def test_create_seedance_video_batch(self):
+        response = self.client.post("/api/video-batches", json={
+            "model": "sd-2.0-special",
+            "prompt": "电影感雨夜街道",
+            "seconds": 7,
+            "resolution": "1080p",
+            "size": "16:9",
+            "count_per_prompt": 2,
+            "generate_audio": True,
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        batch = response.json()
+        self.assertEqual(batch["media_type"], "video")
+        self.assertEqual(batch["total"], 2)
+        self.assertEqual(batch["request"]["resolution"], "1080p")
+        self.mock_manager.submit.assert_called_once_with(batch["id"])
 
 
 if __name__ == "__main__":

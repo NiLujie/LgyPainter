@@ -33,6 +33,8 @@ def _load_api_keys() -> tuple[str, ...]:
 
 LINGGANYA_API_KEYS = _load_api_keys()
 LINGGANYA_BASE_URL = os.getenv("LINGGANYA_BASE_URL", "https://www.lingganyaapi.com/v1/images")
+LINGGANYA_VIDEO_BASE_URL = os.getenv(
+    "LINGGANYA_VIDEO_BASE_URL", "https://www.lingganyaapi.com/v1/videos")
 CHEVERETO_API_URL = os.getenv("CHEVERETO_API_URL", "https://www.picgo.net/api/1/upload")
 CHEVERETO_API_KEY = os.getenv("CHEVERETO_API_KEY", "")
 
@@ -51,12 +53,19 @@ MODEL_SIZES: dict[str, list[str]] = {
 
 # ---- 本地存储 ----
 DEFAULT_OUTPUT_DIR = "generated_images"
+DEFAULT_VIDEO_OUTPUT_DIR = "generated_videos"
 TASK_DB_FILE = os.getenv("TASK_DB_FILE", "task_registry.sqlite3")
 UPLOAD_DIR = os.getenv("UPLOAD_DIR", "runtime_uploads")
+MAX_REFERENCE_IMAGE_BYTES = max(
+    1, int(os.getenv("MAX_REFERENCE_IMAGE_BYTES", str(10 * 1024 * 1024))))
 
 # ---- 轮询设置 ----
 POLL_MAX_RETRIES = 120
 POLL_INTERVAL_SECONDS = 3
+VIDEO_POLL_INTERVAL_SECONDS = max(
+    1, int(os.getenv("VIDEO_POLL_INTERVAL_SECONDS", "30")))
+VIDEO_POLL_MAX_RETRIES = max(
+    1, int(os.getenv("VIDEO_POLL_MAX_RETRIES", "120")))
 
 # ---- 轻量 Key 池 ----
 KEY_MAX_CONCURRENCY = max(1, int(os.getenv("KEY_MAX_CONCURRENCY", "1")))
@@ -72,3 +81,7 @@ BATCH_GENERATION_CONCURRENCY = min(
     5, max(1, int(os.getenv("BATCH_GENERATION_CONCURRENCY", "5"))))
 MAX_IMAGES_PER_BATCH = min(
     1000, max(1, int(os.getenv("MAX_IMAGES_PER_BATCH", "1000"))))
+VIDEO_GENERATION_CONCURRENCY = min(
+    5, max(1, int(os.getenv("VIDEO_GENERATION_CONCURRENCY", "2"))))
+MAX_VIDEOS_PER_BATCH = min(
+    100, max(1, int(os.getenv("MAX_VIDEOS_PER_BATCH", "50"))))

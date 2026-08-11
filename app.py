@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import logging
 import os
-import shutil
 import sys
 import uuid
 from contextlib import asynccontextmanager
@@ -29,11 +28,12 @@ from batch_manager import BatchManager
 from batch_store import BatchStore
 from config import (
     APP_ACCESS_TOKEN, APP_HOST, APP_PORT, BATCH_GENERATION_CONCURRENCY,
-    DEFAULT_OUTPUT_DIR, MAX_ACTIVE_BATCHES, MAX_IMAGES_PER_BATCH,
-    MODEL_SIZES, TASK_DB_FILE, UPLOAD_DIR,
-    CHEVERETO_API_KEY,
+    DEFAULT_OUTPUT_DIR, DEFAULT_VIDEO_OUTPUT_DIR, MAX_ACTIVE_BATCHES,
+    MAX_IMAGES_PER_BATCH, MAX_REFERENCE_IMAGE_BYTES, MAX_VIDEOS_PER_BATCH,
+    MODEL_SIZES, TASK_DB_FILE, UPLOAD_DIR, VIDEO_GENERATION_CONCURRENCY,
 )
 from image_utils import PROMPT_FILE_EXTS, SUPPORTED_EXTENSIONS, parse_prompt_file
+from video_models import build_video_payload, public_video_models
 
 logging.basicConfig(
     level=logging.INFO,
@@ -46,8 +46,10 @@ logger = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parent
 STATIC_DIR = ROOT / "static"
 OUTPUT_ROOT = ROOT / DEFAULT_OUTPUT_DIR
+VIDEO_OUTPUT_ROOT = ROOT / DEFAULT_VIDEO_OUTPUT_DIR
 UPLOAD_ROOT = ROOT / UPLOAD_DIR
 OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
+VIDEO_OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
 UPLOAD_ROOT.mkdir(parents=True, exist_ok=True)
 
 store = BatchStore(TASK_DB_FILE)
@@ -61,9 +63,10 @@ async def lifespan(_app: FastAPI):
     manager.shutdown()
 
 
-app = FastAPI(title="LgyPainter", version="3.0.0", lifespan=lifespan)
+app = FastAPI(title="LgyPainter", version="4.0.0", lifespan=lifespan)
 app.mount("/assets", StaticFiles(directory=STATIC_DIR), name="assets")
 app.mount("/generated", StaticFiles(directory=OUTPUT_ROOT), name="generated")
+app.mount("/generated-videos", StaticFiles(directory=VIDEO_OUTPUT_ROOT), name="generated-videos")
 
 
 def require_access(x_access_token: str = Header(default="")) -> None:
@@ -92,6 +95,29 @@ class BatchCreate(BaseModel):
             raise ValueError("批量 Prompt 不能为空")
         if self.kind != "prompt_batch" and not self.prompt.strip():
             raise ValueError("Prompt 不能为空")
+        return self
+
+
+class VideoBatchCreate(BaseModel):
+    title: str = Field(default="", max_length=80)
+    model: str
+    prompt: str = Field(default="", max_length=20000)
+    prompts: list[str] = Field(default_factory=list, max_length=100)
+    count_per_prompt: int = Field(default=1, ge=1, le=100)
+    seconds: int = Field(ge=1, le=60)
+    size: str = ""
+    resolution: str = ""
+    reference_urls: list[str] = Field(default_factory=list, max_length=14)
+    reference_tokens: list[str] = Field(default_factory=list, max_length=14)
+    reference_mode: str = ""
+    reference_videos: list[str] = Field(default_factory=list, max_length=3)
+    reference_audios: list[str] = Field(default_factory=list, max_length=3)
+    generate_audio: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_content(self):
+        if not self.prompt.strip() and not any(value.strip() for value in self.prompts):
+            raise ValueError("视频 Prompt 不能为空")
         return self
 
 
@@ -141,6 +167,43 @@ def _build_items(payload: BatchCreate) -> list[dict]:
     return items
 
 
+def _build_video_items(payload: VideoBatchCreate) -> tuple[list[dict], dict]:
+    references = [url.strip() for url in payload.reference_urls if url.strip()]
+    references.extend(_resolve_reference_tokens(payload.reference_tokens))
+    prompts = list(dict.fromkeys(
+        value.strip() for value in payload.prompts if value.strip()))
+    if not prompts:
+        prompts = [payload.prompt.strip()]
+    options = {
+        "seconds": payload.seconds,
+        "resolution": payload.resolution.strip(),
+        "reference_mode": payload.reference_mode.strip(),
+        "reference_videos": [value.strip() for value in payload.reference_videos if value.strip()],
+        "reference_audios": [value.strip() for value in payload.reference_audios if value.strip()],
+        "generate_audio": payload.generate_audio,
+    }
+    # 使用原始路径只做数量和参数校验；实际提交前调度器会转换为 data URI。
+    validated = build_video_payload(
+        model=payload.model, prompt=prompts[0], seconds=payload.seconds,
+        size=payload.size, resolution=payload.resolution, images=references,
+        reference_mode=payload.reference_mode,
+        reference_videos=options["reference_videos"],
+        reference_audios=options["reference_audios"],
+        generate_audio=payload.generate_audio,
+    )
+    options["size"] = validated["size"]
+    items = [
+        {"prompt": prompt, "references": references, "options": options}
+        for prompt in prompts for _ in range(payload.count_per_prompt)
+    ]
+    if len(items) > MAX_VIDEOS_PER_BATCH:
+        raise HTTPException(
+            status_code=400,
+            detail=f"单批次最多生成 {MAX_VIDEOS_PER_BATCH} 个视频，当前为 {len(items)} 个",
+        )
+    return items, options
+
+
 @app.get("/")
 def index():
     return FileResponse(STATIC_DIR / "index.html")
@@ -150,14 +213,18 @@ def index():
 def get_config():
     return {
         "app_name": "LgyPainter",
-        "version": "3.0.0",
+        "version": "4.0.0",
         "models": MODEL_SIZES,
+        "video_models": public_video_models(),
         "auth_required": bool(APP_ACCESS_TOKEN),
-        "features": {"local_reference_upload": bool(CHEVERETO_API_KEY)},
+        "features": {"local_reference_upload": True, "video_generation": True},
         "limits": {
             "max_active_batches": MAX_ACTIVE_BATCHES,
             "generation_concurrency_per_batch": BATCH_GENERATION_CONCURRENCY,
             "max_images_per_batch": MAX_IMAGES_PER_BATCH,
+            "video_concurrency_per_batch": VIDEO_GENERATION_CONCURRENCY,
+            "max_videos_per_batch": MAX_VIDEOS_PER_BATCH,
+            "max_reference_image_bytes": MAX_REFERENCE_IMAGE_BYTES,
         },
     }
 
@@ -174,11 +241,6 @@ def verify_session():
 
 @app.post("/api/uploads/references", dependencies=[Depends(require_access)])
 async def upload_references(files: list[UploadFile] = File(...)):
-    if not CHEVERETO_API_KEY:
-        raise HTTPException(
-            status_code=503,
-            detail="尚未配置 CHEVERETO_API_KEY，请改用在线参考图 URL",
-        )
     if len(files) > 50:
         raise HTTPException(status_code=400, detail="一次最多上传 50 张参考图")
     uploaded = []
@@ -188,8 +250,13 @@ async def upload_references(files: list[UploadFile] = File(...)):
             raise HTTPException(status_code=400, detail=f"不支持的图片格式: {suffix}")
         token = f"{uuid.uuid4().hex}{suffix}"
         destination = UPLOAD_ROOT / token
-        with destination.open("wb") as output:
-            shutil.copyfileobj(upload.file, output)
+        content = await upload.read(MAX_REFERENCE_IMAGE_BYTES + 1)
+        if len(content) > MAX_REFERENCE_IMAGE_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail=f"参考图 {upload.filename} 超过单文件大小限制",
+            )
+        destination.write_bytes(content)
         uploaded.append({"token": token, "name": upload.filename})
     return {"files": uploaded}
 
@@ -202,8 +269,7 @@ async def upload_prompts(file: UploadFile = File(...)):
     token = f"prompt_{uuid.uuid4().hex}{suffix}"
     destination = UPLOAD_ROOT / token
     try:
-        with destination.open("wb") as output:
-            shutil.copyfileobj(file.file, output)
+        destination.write_bytes(await file.read())
         prompts = parse_prompt_file(str(destination))
     finally:
         destination.unlink(missing_ok=True)
@@ -225,6 +291,24 @@ def create_batch(payload: BatchCreate):
         payload.kind, title, payload.model, payload.size, output_dir, items)
     real_output = str(OUTPUT_ROOT / real_id)
     store.set_output_dir(real_id, real_output)
+    manager.submit(real_id)
+    return store.get_batch(real_id)
+
+
+@app.post("/api/video-batches", dependencies=[Depends(require_access)])
+def create_video_batch(payload: VideoBatchCreate):
+    try:
+        items, options = _build_video_items(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    title = payload.title.strip() or (
+        "批量视频" if len({item["prompt"] for item in items}) > 1 else "视频生成")
+    placeholder_dir = str(VIDEO_OUTPUT_ROOT / f"pending_{uuid.uuid4().hex[:8]}")
+    real_id = store.create_batch(
+        "video", title, payload.model, options["size"],
+        placeholder_dir, items, media_type="video", request=options,
+    )
+    store.set_output_dir(real_id, str(VIDEO_OUTPUT_ROOT / real_id))
     manager.submit(real_id)
     return store.get_batch(real_id)
 

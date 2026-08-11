@@ -9,14 +9,15 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 
 from batch_store import BatchStore
 from config import (
-    BATCH_GENERATION_CONCURRENCY, DEFAULT_OUTPUT_DIR, MAX_ACTIVE_BATCHES,
-    TASK_DB_FILE, UPLOAD_DIR,
+    BATCH_GENERATION_CONCURRENCY, DEFAULT_OUTPUT_DIR, DEFAULT_VIDEO_OUTPUT_DIR,
+    MAX_ACTIVE_BATCHES, TASK_DB_FILE, UPLOAD_DIR, VIDEO_GENERATION_CONCURRENCY,
 )
 from generation_service import (
-    download_managed_image, generate_and_wait, key_pool, pool_summary,
+    download_managed_image, generate_and_wait, generate_video_and_wait, key_pool,
+    pool_summary, resume_video_and_wait,
 )
-from image_utils import is_url
-from uploader import upload_to_chevereto
+from image_utils import image_to_data_uri, is_url
+from video_models import build_video_payload
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +40,7 @@ class ReferenceResolver:
             with self._lock:
                 cached = self._cache.get(real_path)
             if not cached:
-                cached = upload_to_chevereto(real_path)
+                cached = image_to_data_uri(real_path)
                 with self._lock:
                     self._cache[real_path] = cached
             resolved.append(cached)
@@ -85,7 +86,12 @@ class BatchManager:
         active: dict[Future, dict] = {}
         # Key 尚未全部配置时，不创建一批注定只会等待租约的线程；
         # 10 个 Key 时仍按产品约定保持每批 5 路并发。
-        worker_limit = min(BATCH_GENERATION_CONCURRENCY, max(1, len(key_pool)))
+        configured_limit = (
+            VIDEO_GENERATION_CONCURRENCY
+            if batch.get("media_type") == "video"
+            else BATCH_GENERATION_CONCURRENCY
+        )
+        worker_limit = min(configured_limit, max(1, len(key_pool)))
         try:
             with ThreadPoolExecutor(
                 max_workers=worker_limit,
@@ -138,6 +144,9 @@ class BatchManager:
             self.store.bind_provider_task(item["id"], task_id, key_id)
 
         try:
+            if batch.get("media_type") == "video":
+                self._process_video_item(batch, item, on_submitted)
+                return
             references = self._resolver.resolve(item["references"])
             task_id, results, _message = generate_and_wait(
                 batch["model"], item["prompt"], batch["size"], references,
@@ -152,14 +161,41 @@ class BatchManager:
             logger.warning("生成失败 batch=%s item=%s: %s", batch["id"], item["id"], exc)
             self.store.finish_item(item["id"], "failed", error=str(exc))
 
+    def _process_video_item(self, batch: dict, item: dict, on_submitted) -> None:
+        if item.get("provider_task_id") and item.get("key_id"):
+            task_id, results, _message = resume_video_and_wait(
+                item["provider_task_id"], item["key_id"], batch["output_dir"])
+        else:
+            references = self._resolver.resolve(item["references"])
+            options = item.get("options") or batch.get("request") or {}
+            payload = build_video_payload(
+                model=batch["model"], prompt=item["prompt"],
+                seconds=options.get("seconds", ""), size=batch["size"],
+                resolution=options.get("resolution", ""), images=references,
+                reference_mode=options.get("reference_mode", ""),
+                reference_videos=options.get("reference_videos", []),
+                reference_audios=options.get("reference_audios", []),
+                generate_audio=options.get("generate_audio"),
+            )
+            task_id, results, _message = generate_video_and_wait(
+                payload, batch["output_dir"], on_submitted=on_submitted)
+        paths = self._materialize_results(batch, item, task_id, results)
+        if not paths:
+            raise RuntimeError("API 完成但没有可保存的视频")
+        self.store.finish_item(item["id"], "succeeded", paths)
+
     def _materialize_results(self, batch: dict, item: dict, task_id: str,
                              results: list[str]) -> list[str]:
         os.makedirs(batch["output_dir"], exist_ok=True)
         saved: list[str] = []
         for result_index, result in enumerate(results, 1):
-            filename = f"{item['position']:04d}_{result_index:02d}.png"
+            is_video = batch.get("media_type") == "video"
+            extension = os.path.splitext(result)[1] if is_video and not is_url(result) else ""
+            filename = f"{item['position']:04d}_{result_index:02d}{extension or ('.mp4' if is_video else '.png')}"
             destination = os.path.join(batch["output_dir"], filename)
             if is_url(result):
+                if is_video:
+                    raise RuntimeError("视频结果必须先由后端完成受保护下载")
                 local = download_managed_image(
                     task_id, result, batch["output_dir"], filename)
                 if not local:
@@ -168,8 +204,9 @@ class BatchManager:
             else:
                 if os.path.realpath(result) != os.path.realpath(destination):
                     shutil.move(result, destination)
+            output_root = DEFAULT_VIDEO_OUTPUT_DIR if is_video else DEFAULT_OUTPUT_DIR
             saved.append(os.path.relpath(
-                os.path.realpath(destination), os.path.realpath(DEFAULT_OUTPUT_DIR)))
+                os.path.realpath(destination), os.path.realpath(output_root)))
         return saved
 
     def status(self) -> dict:
@@ -179,6 +216,7 @@ class BatchManager:
             "active_or_queued_batches": tracked,
             "max_active_batches": MAX_ACTIVE_BATCHES,
             "generation_concurrency_per_batch": BATCH_GENERATION_CONCURRENCY,
+            "video_concurrency_per_batch": VIDEO_GENERATION_CONCURRENCY,
             "key_pool": pool_summary(),
             "key_states": key_pool.snapshot(),
         }
