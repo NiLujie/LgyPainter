@@ -9,7 +9,7 @@ import requests
 logger = logging.getLogger(__name__)
 
 SUPPORTED_EXTENSIONS = ('.jpg', '.jpeg', '.png', '.bmp', '.gif', '.webp')
-PROMPT_FILE_EXTS = ('.txt', '.csv', '.xlsx', '.xls', '.jsonl')
+PROMPT_FILE_EXTS = ('.txt', '.csv', '.xlsx', '.jsonl')
 
 
 def save_binary_image(binary_data: bytes, save_dir: str) -> str:
@@ -65,7 +65,7 @@ def parse_prompt_file(file_path: str) -> list[str]:
         lines = _parse_txt(file_path)
     elif ext == '.csv':
         lines = _parse_csv(file_path)
-    elif ext in ('.xlsx', '.xls'):
+    elif ext == '.xlsx':
         lines = _parse_xlsx(file_path)
     elif ext == '.jsonl':
         lines = _parse_jsonl(file_path)

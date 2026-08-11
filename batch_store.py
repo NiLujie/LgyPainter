@@ -1,0 +1,282 @@
+"""批次与生成子任务的 SQLite 持久化仓库。"""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import threading
+import time
+import uuid
+from typing import Iterable
+
+
+class BatchStore:
+    def __init__(self, db_path: str):
+        self.db_path = os.path.abspath(db_path)
+        self._init_lock = threading.Lock()
+        self._initialized = False
+
+    def _connect(self) -> sqlite3.Connection:
+        parent = os.path.dirname(self.db_path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        conn = sqlite3.connect(self.db_path, timeout=20)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA busy_timeout=10000")
+        return conn
+
+    def initialize(self) -> None:
+        if self._initialized:
+            return
+        with self._init_lock:
+            if self._initialized:
+                return
+            with self._connect() as conn:
+                conn.executescript(
+                    """
+                    CREATE TABLE IF NOT EXISTS batches (
+                        id TEXT PRIMARY KEY,
+                        kind TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        model TEXT NOT NULL,
+                        size TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        total INTEGER NOT NULL,
+                        succeeded INTEGER NOT NULL DEFAULT 0,
+                        failed INTEGER NOT NULL DEFAULT 0,
+                        cancelled INTEGER NOT NULL DEFAULT 0,
+                        cancel_requested INTEGER NOT NULL DEFAULT 0,
+                        output_dir TEXT NOT NULL,
+                        error TEXT NOT NULL DEFAULT '',
+                        created_at REAL NOT NULL,
+                        started_at REAL,
+                        completed_at REAL,
+                        updated_at REAL NOT NULL
+                    );
+
+                    CREATE TABLE IF NOT EXISTS generation_items (
+                        id TEXT PRIMARY KEY,
+                        batch_id TEXT NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
+                        position INTEGER NOT NULL,
+                        prompt TEXT NOT NULL,
+                        references_json TEXT NOT NULL DEFAULT '[]',
+                        status TEXT NOT NULL,
+                        provider_task_id TEXT,
+                        key_id TEXT,
+                        result_paths_json TEXT NOT NULL DEFAULT '[]',
+                        error TEXT NOT NULL DEFAULT '',
+                        created_at REAL NOT NULL,
+                        started_at REAL,
+                        completed_at REAL,
+                        updated_at REAL NOT NULL,
+                        UNIQUE(batch_id, position)
+                    );
+
+                    CREATE INDEX IF NOT EXISTS idx_batches_status_created
+                    ON batches(status, created_at);
+
+                    CREATE INDEX IF NOT EXISTS idx_generation_items_batch_status_position
+                    ON generation_items(batch_id, status, position);
+                    """
+                )
+                conn.execute("PRAGMA optimize")
+            self._initialized = True
+
+    @staticmethod
+    def _decode(row: sqlite3.Row | None) -> dict | None:
+        if row is None:
+            return None
+        item = dict(row)
+        for field in ("references_json", "result_paths_json"):
+            if field in item:
+                item[field.removesuffix("_json")] = json.loads(item.pop(field) or "[]")
+        item["cancel_requested"] = bool(item.get("cancel_requested", 0))
+        return item
+
+    def create_batch(self, kind: str, title: str, model: str, size: str,
+                     output_dir: str, items: list[dict]) -> str:
+        self.initialize()
+        batch_id = f"batch_{uuid.uuid4().hex[:12]}"
+        now = time.time()
+        with self._connect() as conn:
+            conn.execute(
+                """INSERT INTO batches(
+                    id, kind, title, model, size, status, total, output_dir,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)""",
+                (batch_id, kind, title, model, size, len(items), output_dir, now, now),
+            )
+            conn.executemany(
+                """INSERT INTO generation_items(
+                    id, batch_id, position, prompt, references_json, status,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)""",
+                [
+                    (
+                        f"item_{uuid.uuid4().hex[:16]}", batch_id, index,
+                        item["prompt"], json.dumps(item.get("references", [])), now, now,
+                    )
+                    for index, item in enumerate(items, 1)
+                ],
+            )
+        return batch_id
+
+    def get_batch(self, batch_id: str, include_items: bool = False) -> dict | None:
+        self.initialize()
+        with self._connect() as conn:
+            batch = self._decode(conn.execute(
+                "SELECT * FROM batches WHERE id = ?", (batch_id,)).fetchone())
+            if batch and include_items:
+                rows = conn.execute(
+                    "SELECT * FROM generation_items WHERE batch_id = ? ORDER BY position",
+                    (batch_id,),
+                ).fetchall()
+                batch["items"] = [self._decode(row) for row in rows]
+        return batch
+
+    def set_output_dir(self, batch_id: str, output_dir: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE batches SET output_dir=?, updated_at=? WHERE id=?",
+                (output_dir, time.time(), batch_id),
+            )
+
+    def list_batches(self, limit: int = 50, status: str | None = None) -> list[dict]:
+        self.initialize()
+        with self._connect() as conn:
+            if status:
+                if status == "failed":
+                    rows = conn.execute(
+                        """SELECT * FROM batches
+                           WHERE status IN ('failed','partial','cancelled')
+                           ORDER BY created_at DESC LIMIT ?""", (limit,)
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        "SELECT * FROM batches WHERE status = ? ORDER BY created_at DESC LIMIT ?",
+                        (status, limit),
+                    ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM batches ORDER BY created_at DESC LIMIT ?", (limit,)
+                ).fetchall()
+        return [self._decode(row) for row in rows]
+
+    def list_items(self, batch_id: str, statuses: Iterable[str] | None = None) -> list[dict]:
+        self.initialize()
+        params: list = [batch_id]
+        where = "batch_id = ?"
+        if statuses:
+            statuses = list(statuses)
+            where += f" AND status IN ({','.join('?' for _ in statuses)})"
+            params.extend(statuses)
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM generation_items WHERE {where} ORDER BY position", params
+            ).fetchall()
+        return [self._decode(row) for row in rows]
+
+    def set_batch_status(self, batch_id: str, status: str, error: str = "") -> None:
+        now = time.time()
+        start = now if status == "running" else None
+        complete = now if status in {"completed", "partial", "failed", "cancelled"} else None
+        with self._connect() as conn:
+            conn.execute(
+                """UPDATE batches SET status = ?, error = ?, updated_at = ?,
+                    started_at = COALESCE(started_at, ?),
+                    completed_at = COALESCE(?, completed_at)
+                    WHERE id = ?""",
+                (status, error[:500], now, start, complete, batch_id),
+            )
+
+    def set_item_running(self, item_id: str) -> None:
+        now = time.time()
+        with self._connect() as conn:
+            conn.execute(
+                """UPDATE generation_items SET status='running', started_at=?,
+                   updated_at=?, error='' WHERE id=?""", (now, now, item_id))
+
+    def bind_provider_task(self, item_id: str, task_id: str, key_id: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """UPDATE generation_items SET provider_task_id=?, key_id=?, updated_at=?
+                   WHERE id=?""", (task_id, key_id, time.time(), item_id))
+
+    def finish_item(self, item_id: str, status: str,
+                    paths: list[str] | None = None, error: str = "") -> None:
+        now = time.time()
+        with self._connect() as conn:
+            conn.execute(
+                """UPDATE generation_items SET status=?, result_paths_json=?, error=?,
+                   completed_at=?, updated_at=? WHERE id=?""",
+                (status, json.dumps(paths or []), error[:1000], now, now, item_id),
+            )
+
+    def refresh_counts(self, batch_id: str) -> dict:
+        with self._connect() as conn:
+            counts = conn.execute(
+                """SELECT
+                    SUM(status='succeeded') AS succeeded,
+                    SUM(status='failed') AS failed,
+                    SUM(status='cancelled') AS cancelled
+                   FROM generation_items WHERE batch_id=?""", (batch_id,)
+            ).fetchone()
+            values = tuple(int(counts[key] or 0) for key in ("succeeded", "failed", "cancelled"))
+            conn.execute(
+                """UPDATE batches SET succeeded=?, failed=?, cancelled=?, updated_at=?
+                   WHERE id=?""", (*values, time.time(), batch_id))
+        return {"succeeded": values[0], "failed": values[1], "cancelled": values[2]}
+
+    def request_cancel(self, batch_id: str) -> bool:
+        with self._connect() as conn:
+            cursor = conn.execute(
+                """UPDATE batches SET cancel_requested=1, updated_at=?
+                   WHERE id=? AND status IN ('queued','running')""", (time.time(), batch_id))
+        return cursor.rowcount > 0
+
+    def is_cancel_requested(self, batch_id: str) -> bool:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT cancel_requested FROM batches WHERE id=?", (batch_id,)).fetchone()
+        return bool(row and row[0])
+
+    def cancel_pending_items(self, batch_id: str) -> None:
+        now = time.time()
+        with self._connect() as conn:
+            conn.execute(
+                """UPDATE generation_items SET status='cancelled',
+                   error='用户停止了尚未提交的任务', completed_at=?, updated_at=?
+                   WHERE batch_id=? AND status='pending'""", (now, now, batch_id))
+
+    def retry_failed(self, batch_id: str) -> int:
+        now = time.time()
+        with self._connect() as conn:
+            cursor = conn.execute(
+                """UPDATE generation_items SET status='pending', provider_task_id=NULL,
+                   key_id=NULL, result_paths_json='[]', error='', started_at=NULL,
+                   completed_at=NULL, updated_at=?
+                   WHERE batch_id=? AND status IN ('failed','cancelled')""",
+                (now, batch_id),
+            )
+            if cursor.rowcount:
+                conn.execute(
+                    """UPDATE batches SET status='queued', cancel_requested=0, error='',
+                       failed=0, cancelled=0, completed_at=NULL, updated_at=? WHERE id=?""",
+                    (now, batch_id),
+                )
+        return cursor.rowcount
+
+    def recover_interrupted(self) -> None:
+        self.initialize()
+        now = time.time()
+        with self._connect() as conn:
+            conn.execute(
+                """UPDATE generation_items SET status='failed',
+                   error='应用重启中断了本地等待，可在任务中心重试', completed_at=?, updated_at=?
+                   WHERE status='running'""", (now, now))
+            conn.execute(
+                """UPDATE batches SET status='failed',
+                   error='应用重启中断，请检查并重试失败项', completed_at=?, updated_at=?
+                   WHERE status='running'""", (now, now))

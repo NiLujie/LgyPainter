@@ -1,20 +1,39 @@
-"""灵感鸭 (Lingganya) API 绘图工具 — Gradio 入口。"""
+"""LgyPainter Web 服务入口。"""
+from __future__ import annotations
+
 import logging
 import os
+import shutil
 import sys
+import uuid
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Literal
 
-import gradio as gr
+# Clash 等系统代理不应接管本地应用自检和浏览器请求。
+for variable in ("NO_PROXY", "no_proxy"):
+    existing = os.environ.get(variable, "")
+    values = [value for value in existing.split(",") if value]
+    for local_host in ("127.0.0.1", "localhost"):
+        if local_host not in values:
+            values.append(local_host)
+    os.environ[variable] = ",".join(values)
 
-from config import DEFAULT_OUTPUT_DIR
-from ui_styles import DESKTOP_CSS, HEADER_HTML
-from ui_components import (
-    build_image_gen_tab, build_task_mgmt_tab, build_batch_tab,
-    build_batch_prompt_tab,
-    generate_image, batch_process, batch_prompt_process,
-    load_and_query, do_query, do_clear_history,
-    select_prompt, save_prompt, delete_prompt, clear_all_prompts,
-    update_sizes,
+import uvicorn
+from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, model_validator
+
+from batch_manager import BatchManager
+from batch_store import BatchStore
+from config import (
+    APP_ACCESS_TOKEN, APP_HOST, APP_PORT, BATCH_GENERATION_CONCURRENCY,
+    DEFAULT_OUTPUT_DIR, MAX_ACTIVE_BATCHES, MAX_IMAGES_PER_BATCH,
+    MODEL_SIZES, TASK_DB_FILE, UPLOAD_DIR,
+    CHEVERETO_API_KEY,
 )
+from image_utils import PROMPT_FILE_EXTS, SUPPORTED_EXTENSIONS, parse_prompt_file
 
 logging.basicConfig(
     level=logging.INFO,
@@ -22,88 +41,234 @@ logging.basicConfig(
     datefmt="%H:%M:%S",
     stream=sys.stdout,
 )
+logger = logging.getLogger(__name__)
+
+ROOT = Path(__file__).resolve().parent
+STATIC_DIR = ROOT / "static"
+OUTPUT_ROOT = ROOT / DEFAULT_OUTPUT_DIR
+UPLOAD_ROOT = ROOT / UPLOAD_DIR
+OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
+UPLOAD_ROOT.mkdir(parents=True, exist_ok=True)
+
+store = BatchStore(TASK_DB_FILE)
+manager = BatchManager(store)
 
 
-def main():
-    with gr.Blocks(title="灵感鸭 API 绘图工具") as demo:
-        gr.HTML(HEADER_HTML)
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    manager.start()
+    yield
+    manager.shutdown()
 
-        with gr.Tabs():
-            gen = build_image_gen_tab()
-            mgmt = build_task_mgmt_tab(gen.api_key)
-            batch = build_batch_tab()
-            prompt_batch = build_batch_prompt_tab()
 
-        # ===== 事件绑定 =====
+app = FastAPI(title="LgyPainter", version="3.0.0", lifespan=lifespan)
+app.mount("/assets", StaticFiles(directory=STATIC_DIR), name="assets")
+app.mount("/generated", StaticFiles(directory=OUTPUT_ROOT), name="generated")
 
-        # 模型 → 尺寸联动
-        gen.model.change(fn=update_sizes, inputs=gen.model, outputs=gen.size)
 
-        # 单张生成
-        gen.btn_generate.click(
-            fn=generate_image,
-            inputs=[gen.api_key, gen.model, gen.prompt, gen.size,
-                    gen.ref_url, gen.ref_file, gen.auto, gen.num_images, gen.save_dir],
-            outputs=[gen.gallery, gen.output_text, mgmt.history_dd, gen.prompt_dd]
+def require_access(x_access_token: str = Header(default="")) -> None:
+    if APP_ACCESS_TOKEN and x_access_token != APP_ACCESS_TOKEN:
+        raise HTTPException(status_code=401, detail="访问口令不正确")
+
+
+class BatchCreate(BaseModel):
+    kind: Literal["quick", "prompt_batch", "reference_batch"] = "quick"
+    title: str = Field(default="", max_length=80)
+    model: str
+    size: str
+    prompt: str = Field(default="", max_length=20000)
+    prompts: list[str] = Field(default_factory=list, max_length=1000)
+    count_per_prompt: int = Field(default=1, ge=1, le=1000)
+    reference_urls: list[str] = Field(default_factory=list, max_length=20)
+    reference_tokens: list[str] = Field(default_factory=list, max_length=50)
+
+    @model_validator(mode="after")
+    def validate_model_and_content(self):
+        if self.model not in MODEL_SIZES:
+            raise ValueError("不支持的模型")
+        if self.size not in MODEL_SIZES[self.model]:
+            raise ValueError("该模型不支持所选尺寸")
+        if self.kind == "prompt_batch" and not self.prompts:
+            raise ValueError("批量 Prompt 不能为空")
+        if self.kind != "prompt_batch" and not self.prompt.strip():
+            raise ValueError("Prompt 不能为空")
+        return self
+
+
+def _resolve_reference_tokens(tokens: list[str]) -> list[str]:
+    paths: list[str] = []
+    for token in tokens:
+        safe_name = Path(token).name
+        path = (UPLOAD_ROOT / safe_name).resolve()
+        if path.parent != UPLOAD_ROOT.resolve() or not path.is_file():
+            raise HTTPException(status_code=400, detail=f"无效的参考图令牌: {token}")
+        paths.append(str(path))
+    return paths
+
+
+def _build_items(payload: BatchCreate) -> list[dict]:
+    references = [url.strip() for url in payload.reference_urls if url.strip()]
+    references.extend(_resolve_reference_tokens(payload.reference_tokens))
+    items: list[dict] = []
+    if payload.kind == "prompt_batch":
+        prompts = list(dict.fromkeys(prompt.strip() for prompt in payload.prompts if prompt.strip()))
+        for prompt in prompts:
+            items.extend(
+                {"prompt": prompt, "references": references}
+                for _ in range(payload.count_per_prompt)
+            )
+    elif payload.kind == "reference_batch":
+        if not references:
+            raise HTTPException(status_code=400, detail="参考图批次至少需要一张图片或 URL")
+        for reference in references:
+            items.extend(
+                {"prompt": payload.prompt.strip(), "references": [reference]}
+                for _ in range(payload.count_per_prompt)
+            )
+    else:
+        items = [
+            {"prompt": payload.prompt.strip(), "references": references}
+            for _ in range(payload.count_per_prompt)
+        ]
+
+    if not items:
+        raise HTTPException(status_code=400, detail="没有可生成的任务")
+    if len(items) > MAX_IMAGES_PER_BATCH:
+        raise HTTPException(
+            status_code=400,
+            detail=f"单批次最多生成 {MAX_IMAGES_PER_BATCH} 张，当前为 {len(items)} 张",
         )
+    return items
 
-        # 任务管理：加载历史
-        mgmt.btn_load.click(
-            fn=load_and_query,
-            inputs=[gen.api_key, mgmt.history_dd],
-            outputs=[mgmt.gallery, mgmt.output_text]
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/api/config")
+def get_config():
+    return {
+        "app_name": "LgyPainter",
+        "version": "3.0.0",
+        "models": MODEL_SIZES,
+        "auth_required": bool(APP_ACCESS_TOKEN),
+        "features": {"local_reference_upload": bool(CHEVERETO_API_KEY)},
+        "limits": {
+            "max_active_batches": MAX_ACTIVE_BATCHES,
+            "generation_concurrency_per_batch": BATCH_GENERATION_CONCURRENCY,
+            "max_images_per_batch": MAX_IMAGES_PER_BATCH,
+        },
+    }
+
+
+@app.get("/api/status", dependencies=[Depends(require_access)])
+def get_status():
+    return manager.status()
+
+
+@app.post("/api/session/verify", dependencies=[Depends(require_access)])
+def verify_session():
+    return {"ok": True}
+
+
+@app.post("/api/uploads/references", dependencies=[Depends(require_access)])
+async def upload_references(files: list[UploadFile] = File(...)):
+    if not CHEVERETO_API_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="尚未配置 CHEVERETO_API_KEY，请改用在线参考图 URL",
         )
+    if len(files) > 50:
+        raise HTTPException(status_code=400, detail="一次最多上传 50 张参考图")
+    uploaded = []
+    for upload in files:
+        suffix = Path(upload.filename or "").suffix.lower()
+        if suffix not in SUPPORTED_EXTENSIONS:
+            raise HTTPException(status_code=400, detail=f"不支持的图片格式: {suffix}")
+        token = f"{uuid.uuid4().hex}{suffix}"
+        destination = UPLOAD_ROOT / token
+        with destination.open("wb") as output:
+            shutil.copyfileobj(upload.file, output)
+        uploaded.append({"token": token, "name": upload.filename})
+    return {"files": uploaded}
 
-        # 任务管理：手动查询
-        mgmt.btn_query.click(
-            fn=do_query,
-            inputs=[gen.api_key, mgmt.manual_id],
-            outputs=[mgmt.gallery, mgmt.output_text]
-        )
 
-        # 任务管理：清空历史
-        mgmt.btn_clear.click(
-            fn=do_clear_history,
-            outputs=[mgmt.history_dd, mgmt.gallery, mgmt.output_text]
-        )
+@app.post("/api/uploads/prompts", dependencies=[Depends(require_access)])
+async def upload_prompts(file: UploadFile = File(...)):
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in PROMPT_FILE_EXTS:
+        raise HTTPException(status_code=400, detail=f"不支持的 Prompt 文件格式: {suffix}")
+    token = f"prompt_{uuid.uuid4().hex}{suffix}"
+    destination = UPLOAD_ROOT / token
+    try:
+        with destination.open("wb") as output:
+            shutil.copyfileobj(file.file, output)
+        prompts = parse_prompt_file(str(destination))
+    finally:
+        destination.unlink(missing_ok=True)
+    return {"prompts": prompts, "count": len(prompts)}
 
-        # 提示词历史
-        gen.prompt_dd.change(fn=select_prompt, inputs=gen.prompt_dd, outputs=gen.prompt)
-        gen.btn_save_prompt.click(fn=save_prompt, inputs=gen.prompt, outputs=gen.prompt_dd)
-        gen.btn_delete_prompt.click(fn=delete_prompt, inputs=gen.prompt_dd, outputs=gen.prompt_dd)
-        gen.btn_clear_prompts.click(fn=clear_all_prompts, outputs=gen.prompt_dd)
 
-        # 批量处理（参考图）
-        batch.btn_start.click(
-            fn=batch_process,
-            inputs=[batch.folder, batch.api_key, batch.model, batch.size,
-                    batch.prompt, batch.num, batch.auto, batch.save_dir],
-            outputs=[batch.output]
-        )
+@app.post("/api/batches", dependencies=[Depends(require_access)])
+def create_batch(payload: BatchCreate):
+    items = _build_items(payload)
+    title = payload.title.strip() or {
+        "quick": "快速生成",
+        "prompt_batch": "批量 Prompt",
+        "reference_batch": "参考图批次",
+    }[payload.kind]
+    batch_id = f"pending_{uuid.uuid4().hex[:8]}"
+    output_dir = str(OUTPUT_ROOT / batch_id)
+    # Store 生成最终 ID 后，再使用该 ID 对应的独立目录。
+    real_id = store.create_batch(
+        payload.kind, title, payload.model, payload.size, output_dir, items)
+    real_output = str(OUTPUT_ROOT / real_id)
+    store.set_output_dir(real_id, real_output)
+    manager.submit(real_id)
+    return store.get_batch(real_id)
 
-        # 批量 Prompt
-        prompt_batch.model.change(
-            fn=update_sizes, inputs=prompt_batch.model, outputs=prompt_batch.size
-        )
-        prompt_batch.btn_start.click(
-            fn=batch_prompt_process,
-            inputs=[prompt_batch.model, prompt_batch.size,
-                    prompt_batch.num_per_prompt, prompt_batch.auto,
-                    prompt_batch.save_dir,
-                    prompt_batch.text_input, prompt_batch.file_input],
-            outputs=[prompt_batch.output, prompt_batch.gallery,
-                     prompt_batch.current_prompt]
-        )
 
-    demo.launch(
-        server_name="127.0.0.1",
-        server_port=9527,
-        share=False,
-        inbrowser=True,
-        css=DESKTOP_CSS,
-        theme=gr.themes.Soft(),
-        allowed_paths=[os.path.abspath(DEFAULT_OUTPUT_DIR)],
-    )
+@app.get("/api/batches", dependencies=[Depends(require_access)])
+def list_batches(limit: int = 50, status: str | None = None):
+    return {"batches": store.list_batches(min(max(limit, 1), 100), status)}
+
+
+@app.get("/api/batches/{batch_id}", dependencies=[Depends(require_access)])
+def get_batch(batch_id: str):
+    batch = store.get_batch(batch_id, include_items=True)
+    if not batch:
+        raise HTTPException(status_code=404, detail="批次不存在")
+    return batch
+
+
+@app.post("/api/batches/{batch_id}/cancel", dependencies=[Depends(require_access)])
+def cancel_batch(batch_id: str):
+    batch = store.get_batch(batch_id)
+    if not batch:
+        raise HTTPException(status_code=404, detail="批次不存在")
+    if not store.request_cancel(batch_id):
+        raise HTTPException(status_code=409, detail="当前状态不能停止")
+    if batch["status"] == "queued":
+        store.cancel_pending_items(batch_id)
+        store.refresh_counts(batch_id)
+        store.set_batch_status(batch_id, "cancelled")
+    return {"ok": True, "message": "已停止提交新任务，正在运行的任务会完成"}
+
+
+@app.post("/api/batches/{batch_id}/retry", dependencies=[Depends(require_access)])
+def retry_batch(batch_id: str):
+    if not store.get_batch(batch_id):
+        raise HTTPException(status_code=404, detail="批次不存在")
+    count = store.retry_failed(batch_id)
+    if not count:
+        raise HTTPException(status_code=409, detail="没有可重试的失败或取消任务")
+    manager.submit(batch_id)
+    return {"ok": True, "retried": count}
+
+
+def main() -> None:
+    uvicorn.run("app:app", host=APP_HOST, port=APP_PORT, reload=False, access_log=False)
 
 
 if __name__ == "__main__":

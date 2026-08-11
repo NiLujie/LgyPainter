@@ -51,16 +51,24 @@ MODEL_SIZES: dict[str, list[str]] = {
 
 # ---- 本地存储 ----
 DEFAULT_OUTPUT_DIR = "generated_images"
-HISTORY_FILE = "task_history.json"
-PROMPT_HISTORY_FILE = "prompt_history.json"
 TASK_DB_FILE = os.getenv("TASK_DB_FILE", "task_registry.sqlite3")
+UPLOAD_DIR = os.getenv("UPLOAD_DIR", "runtime_uploads")
 
 # ---- 轮询设置 ----
 POLL_MAX_RETRIES = 120
 POLL_INTERVAL_SECONDS = 3
-BATCH_PROMPT_DELAY_SECONDS = 3
 
 # ---- 轻量 Key 池 ----
 KEY_MAX_CONCURRENCY = max(1, int(os.getenv("KEY_MAX_CONCURRENCY", "1")))
-KEY_ACQUIRE_TIMEOUT_SECONDS = max(1, int(os.getenv("KEY_ACQUIRE_TIMEOUT_SECONDS", "30")))
+KEY_ACQUIRE_TIMEOUT_SECONDS = max(1, int(os.getenv("KEY_ACQUIRE_TIMEOUT_SECONDS", "600")))
 KEY_COOLDOWN_SECONDS = max(1, int(os.getenv("KEY_COOLDOWN_SECONDS", "60")))
+
+# ---- Web 应用与批次调度 ----
+APP_HOST = os.getenv("APP_HOST", "127.0.0.1")
+APP_PORT = int(os.getenv("APP_PORT", "9527"))
+APP_ACCESS_TOKEN = os.getenv("APP_ACCESS_TOKEN", "").strip()
+MAX_ACTIVE_BATCHES = min(2, max(1, int(os.getenv("MAX_ACTIVE_BATCHES", "2"))))
+BATCH_GENERATION_CONCURRENCY = min(
+    5, max(1, int(os.getenv("BATCH_GENERATION_CONCURRENCY", "5"))))
+MAX_IMAGES_PER_BATCH = min(
+    1000, max(1, int(os.getenv("MAX_IMAGES_PER_BATCH", "1000"))))

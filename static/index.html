@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="LgyPainter — 面向小团队的稳定 AI 图像批量生成工作台">
+  <title>LgyPainter · 灵感鸭工作台</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+</head>
+<body>
+  <div class="ambient ambient-one"></div>
+  <div class="ambient ambient-two"></div>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#create" aria-label="LgyPainter 首页">
+        <span class="brand-mark">L</span>
+        <span><strong>LgyPainter</strong><small>灵感鸭工作台</small></span>
+      </a>
+      <nav class="nav-list" aria-label="主导航">
+        <button class="nav-item active" data-view="create"><span>✦</span>快速生成</button>
+        <button class="nav-item" data-view="batch"><span>▦</span>批量创作</button>
+        <button class="nav-item" data-view="tasks"><span>◷</span>任务中心</button>
+        <button class="nav-item" data-view="system"><span>⌁</span>系统状态</button>
+      </nav>
+      <div class="sidebar-foot">
+        <div class="pool-mini">
+          <span class="status-dot" id="sidebarStatusDot"></span>
+          <div><strong id="sidebarPoolText">正在连接</strong><small>API Key 池</small></div>
+        </div>
+        <small class="version" id="versionText">LgyPainter</small>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <button class="mobile-menu" id="mobileMenu" aria-label="打开导航">☰</button>
+        <div><p class="eyebrow">AI IMAGE STUDIO</p><h1 id="pageTitle">快速生成</h1></div>
+        <div class="top-actions">
+          <span class="live-pill"><i></i><span id="liveStatus">系统就绪</span></span>
+          <button class="icon-button" id="refreshButton" title="刷新">↻</button>
+        </div>
+      </header>
+
+      <section class="view active" id="view-create">
+        <div class="hero-card">
+          <div>
+            <span class="hero-kicker">把灵感交给队列</span>
+            <h2>一次描述，稳定完成<br><em>1–1000 张</em>创作。</h2>
+            <p>任务自动分配到 Key 池。最多两个批次同时执行，每个批次以五路并发持续生成。</p>
+          </div>
+          <div class="hero-metric-grid">
+            <div><strong id="heroAvailableKeys">—</strong><span>可用 Key</span></div>
+            <div><strong>2</strong><span>批次并行</span></div>
+            <div><strong>5</strong><span>单批并发</span></div>
+          </div>
+        </div>
+
+        <div class="workspace-grid">
+          <form class="panel creation-panel" id="quickForm">
+            <div class="panel-head"><div><span class="step">01</span><h3>描述你的画面</h3></div><span class="muted">必填</span></div>
+            <label class="field prompt-field">
+              <span>Prompt</span>
+              <textarea id="quickPrompt" rows="7" maxlength="20000" placeholder="例如：一只戴着飞行员护目镜的橘猫，驾驶复古双翼飞机穿过云海，电影级光影，细节丰富……" required></textarea>
+              <small><span id="quickPromptCount">0</span> / 20,000</small>
+            </label>
+            <div class="field-row three">
+              <label class="field"><span>模型</span><select id="quickModel"></select></label>
+              <label class="field"><span>画布尺寸</span><select id="quickSize"></select></label>
+              <label class="field"><span>生成数量</span><input id="quickCount" type="number" min="1" max="1000" value="1"></label>
+            </div>
+            <div class="divider"><span>可选参考</span></div>
+            <label class="field"><span>参考图 URL</span><input id="quickReferenceUrls" type="text" placeholder="多个 URL 用英文逗号分隔"></label>
+            <label class="upload-zone" id="quickUploadZone">
+              <input id="quickReferenceFiles" type="file" accept="image/*" multiple hidden>
+              <span class="upload-symbol">＋</span>
+              <strong>拖入或选择参考图</strong><small>JPG、PNG、WEBP 等，最多 20 张</small>
+            </label>
+            <div class="file-chips" id="quickFileChips"></div>
+            <button class="primary-button" type="submit"><span>开始生成</span><b>→</b></button>
+          </form>
+
+          <aside class="panel activity-panel">
+            <div class="panel-head"><div><span class="step warm">LIVE</span><h3>最近任务</h3></div><button class="text-button" data-go="tasks">查看全部</button></div>
+            <div id="recentBatches" class="batch-stack empty-state"><span>◇</span><p>还没有任务</p><small>提交后，进度会在这里实时更新</small></div>
+          </aside>
+        </div>
+      </section>
+
+      <section class="view" id="view-batch">
+        <div class="section-intro"><div><span class="hero-kicker">BATCH STUDIO</span><h2>批量创作，不必守在屏幕前。</h2><p>每行一条 Prompt，或直接导入文件；总量最多 1000 张。</p></div><div class="limit-card"><strong id="batchEstimate">0</strong><span>预计生成张数</span></div></div>
+        <div class="batch-mode-switch"><button class="active" type="button" data-batch-mode="prompt">Prompt 批量</button><button type="button" data-batch-mode="reference">参考图批量</button></div>
+        <form class="panel batch-form batch-subview" id="batchForm" data-batch-panel="prompt">
+          <div class="batch-layout">
+            <div>
+              <div class="panel-head"><div><span class="step">01</span><h3>提供 Prompt 列表</h3></div><span class="muted" id="promptLineCount">0 条</span></div>
+              <label class="field"><textarea id="batchPrompts" rows="16" placeholder="每行一条 Prompt，自动去空和去重……"></textarea></label>
+              <label class="compact-upload">
+                <input id="promptFile" type="file" accept=".txt,.csv,.xlsx,.jsonl" hidden>
+                <span>⇧</span><div><strong>导入 Prompt 文件</strong><small>TXT / CSV / XLSX / JSONL</small></div>
+              </label>
+            </div>
+            <div class="batch-settings">
+              <div class="panel-head"><div><span class="step">02</span><h3>设置批次</h3></div></div>
+              <label class="field"><span>批次名称</span><input id="batchTitle" type="text" maxlength="80" placeholder="例如：秋季产品概念图"></label>
+              <label class="field"><span>模型</span><select id="batchModel"></select></label>
+              <label class="field"><span>画布尺寸</span><select id="batchSize"></select></label>
+              <label class="field"><span>每条 Prompt 生成</span><div class="number-suffix"><input id="batchCount" type="number" min="1" max="1000" value="1"><span>张</span></div></label>
+              <div class="capacity-note"><span>⚡</span><p><strong>并发策略</strong><br>单批次最多 5 路，最多 2 个批次同时运行。</p></div>
+              <button class="primary-button" type="submit"><span>创建批量任务</span><b>→</b></button>
+            </div>
+          </div>
+        </form>
+        <form class="panel batch-form batch-subview hidden" id="referenceBatchForm" data-batch-panel="reference">
+          <div class="batch-layout">
+            <div>
+              <div class="panel-head"><div><span class="step">01</span><h3>提供参考图片</h3></div><span class="muted" id="referenceImageCount">0 张</span></div>
+              <label class="upload-zone" id="referenceBatchUploadZone">
+                <input id="referenceBatchFiles" type="file" accept="image/*" multiple hidden>
+                <span class="upload-symbol">＋</span><strong>拖入或选择一组参考图</strong><small>每张参考图按同一 Prompt 生成变体，最多 50 张</small>
+              </label>
+              <div class="file-chips" id="referenceBatchFileChips"></div>
+              <div class="divider"><span>或者使用在线图片</span></div>
+              <label class="field"><span>参考图 URL</span><textarea id="referenceBatchUrls" rows="5" placeholder="每行一个 URL，也支持英文逗号分隔"></textarea></label>
+              <label class="field"><span>共用 Prompt</span><textarea id="referenceBatchPrompt" rows="7" maxlength="20000" placeholder="例如：保留主体构图，将画面转换为温暖的手绘水彩风格……" required></textarea></label>
+            </div>
+            <div class="batch-settings">
+              <div class="panel-head"><div><span class="step">02</span><h3>设置批次</h3></div></div>
+              <label class="field"><span>批次名称</span><input id="referenceBatchTitle" type="text" maxlength="80" placeholder="例如：产品图水彩变体"></label>
+              <label class="field"><span>模型</span><select id="referenceBatchModel"></select></label>
+              <label class="field"><span>画布尺寸</span><select id="referenceBatchSize"></select></label>
+              <label class="field"><span>每张参考图生成</span><div class="number-suffix"><input id="referenceBatchCount" type="number" min="1" max="1000" value="1"><span>张</span></div></label>
+              <div class="capacity-note"><span>◎</span><p><strong>一次上传，一批复用</strong><br>参考图会先安全上传到已配置的图床，再进入生成队列。</p></div>
+              <button class="primary-button" type="submit"><span>创建参考图批次</span><b>→</b></button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <section class="view" id="view-tasks">
+        <div class="section-intro compact"><div><span class="hero-kicker">TASK CENTER</span><h2>每一张图，都有迹可循。</h2><p>查看批次进度、生成结果，停止排队任务或重试失败项。</p></div><button class="secondary-button" id="tasksRefresh">↻ 刷新任务</button></div>
+        <div class="filter-row" id="taskFilters">
+          <button class="filter active" data-status="">全部</button><button class="filter" data-status="running">运行中</button><button class="filter" data-status="queued">排队中</button><button class="filter" data-status="completed">已完成</button><button class="filter" data-status="failed">需处理</button>
+        </div>
+        <div class="task-list" id="taskList"></div>
+      </section>
+
+      <section class="view" id="view-system">
+        <div class="section-intro compact"><div><span class="hero-kicker">SYSTEM PULSE</span><h2>轻量，但足够稳定。</h2><p>真实 Key 永不发送到浏览器；这里只展示脱敏后的池运行状态。</p></div></div>
+        <div class="system-grid">
+          <div class="panel system-overview"><div class="panel-head"><div><span class="step">POOL</span><h3>Key 池概况</h3></div></div><div class="system-metrics" id="systemMetrics"></div></div>
+          <div class="panel concurrency-card"><div class="panel-head"><div><span class="step warm">FLOW</span><h3>调度容量</h3></div></div><div class="flow-visual"><div><strong>2</strong><span>活跃批次</span></div><b>×</b><div><strong>5</strong><span>单批并发</span></div><b>=</b><div class="accent"><strong>10</strong><span>最大生成槽</span></div></div><p>当 Key 少于并发槽位时，任务会安全等待；不会绕过 Key 池或泄露凭据。</p></div>
+        </div>
+        <div class="panel key-panel"><div class="panel-head"><div><span class="step">KEYS</span><h3>运行状态</h3></div><button class="text-button" id="systemRefresh">立即刷新</button></div><div class="key-grid" id="keyGrid"></div></div>
+      </section>
+    </main>
+  </div>
+
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="task-drawer" id="taskDrawer" aria-hidden="true">
+    <div class="drawer-head"><div><span class="hero-kicker">BATCH DETAIL</span><h2 id="drawerTitle">任务详情</h2></div><button class="icon-button" id="drawerClose">×</button></div>
+    <div id="drawerContent"></div>
+  </aside>
+
+  <div class="modal-backdrop" id="authModal">
+    <form class="auth-card" id="authForm"><span class="brand-mark large">L</span><h2>输入访问口令</h2><p>该工作台启用了部门访问保护。</p><input id="accessToken" type="password" autocomplete="current-password" placeholder="访问口令" required><button class="primary-button" type="submit"><span>进入工作台</span><b>→</b></button><small id="authError"></small></form>
+  </div>
+
+  <div class="toast-region" id="toastRegion" aria-live="polite"></div>
+  <script src="/assets/app.js" defer></script>
+</body>
+</html>

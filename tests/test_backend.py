@@ -101,6 +101,21 @@ class GenerationServiceTests(unittest.TestCase):
         self.assertEqual(attempted, ["key-a", "key-b"])
         self.assertFalse(generation_service.key_pool.snapshot()[0]["enabled"])
 
+    def test_submission_callback_failure_releases_key(self):
+        def fail_callback(*_args):
+            raise RuntimeError("local persistence failed")
+
+        with patch.object(generation_service, "submit_task", return_value="task-3"):
+            with self.assertRaisesRegex(RuntimeError, "local persistence failed"):
+                generation_service.generate_and_wait(
+                    "model", "prompt", "1024x1024",
+                    on_submitted=fail_callback,
+                )
+
+        state = generation_service.key_pool.snapshot()[0]
+        self.assertEqual(state["inflight"], 0)
+        self.assertEqual(state["failures"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from collections.abc import Callable
 
 from api_client import APIError, fetch_results, poll_task, query_task, submit_task
 from config import (
@@ -99,11 +100,16 @@ def submit_managed_task(model: str, prompt: str, size: str,
 def generate_and_wait(model: str, prompt: str, size: str,
                       ref_urls: list[str] | None = None,
                       save_dir: str = "generated_images",
-                      fallback_api_key: str = "") -> tuple[str, list[str], str]:
+                      fallback_api_key: str = "",
+                      on_submitted: Callable[[str, str], None] | None = None,
+                      ) -> tuple[str, list[str], str]:
     """提交并等待任务完成；整个任务生命周期固定使用同一个 Key。"""
     task_id, lease = _submit(model, prompt, size, ref_urls, fallback_api_key)
     api_key = lease.secret if lease else fallback_api_key.strip()
+    key_id = lease.key_id if lease else _external_key_id(api_key)
     try:
+        if on_submitted:
+            on_submitted(task_id, key_id)
         poll_task(api_key, task_id)
         images, message = fetch_results(api_key, task_id, save_dir)
         if not images:
