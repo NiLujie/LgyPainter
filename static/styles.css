@@ -38,8 +38,8 @@ button { color: inherit; }
   background: rgba(247,247,241,.78); backdrop-filter: blur(24px); border-right: 1px solid var(--line);
 }
 .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--ink); padding: 0 8px; }
-.brand-mark { width: 42px; height: 42px; display: grid; place-items: center; background: var(--green); color: white; border-radius: 14px 14px 14px 5px; font-size: 21px; font-weight: 700; box-shadow: 0 10px 24px rgba(31,96,69,.2); }
-.brand-mark.large { width: 58px; height: 58px; margin: 0 auto; font-size: 28px; }
+.brand-logo { width: 44px; height: 44px; display: block; object-fit: cover; border-radius: 13px; box-shadow: 0 9px 22px rgba(41,35,110,.22); }
+.brand-logo.large { width: 68px; height: 68px; margin: 0 auto; border-radius: 20px; }
 .brand strong { display: block; font-size: 17px; letter-spacing: -.03em; }
 .brand small { color: var(--muted); font-size: 11px; letter-spacing: .08em; }
 .nav-list { display: flex; flex-direction: column; gap: 7px; margin-top: 52px; }
