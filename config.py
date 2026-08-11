@@ -35,8 +35,6 @@ LINGGANYA_API_KEYS = _load_api_keys()
 LINGGANYA_BASE_URL = os.getenv("LINGGANYA_BASE_URL", "https://www.lingganyaapi.com/v1/images")
 LINGGANYA_VIDEO_BASE_URL = os.getenv(
     "LINGGANYA_VIDEO_BASE_URL", "https://www.lingganyaapi.com/v1/videos")
-CHEVERETO_API_URL = os.getenv("CHEVERETO_API_URL", "https://www.picgo.net/api/1/upload")
-CHEVERETO_API_KEY = os.getenv("CHEVERETO_API_KEY", "")
 
 # ---- 模型尺寸 ----
 MODEL_SIZES: dict[str, list[str]] = {

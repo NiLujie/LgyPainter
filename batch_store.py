@@ -165,25 +165,26 @@ class BatchStore:
                 (output_dir, time.time(), batch_id),
             )
 
-    def list_batches(self, limit: int = 50, status: str | None = None) -> list[dict]:
+    def list_batches(self, limit: int = 50, status: str | None = None,
+                     media_type: str | None = None) -> list[dict]:
         self.initialize()
-        with self._connect() as conn:
-            if status:
-                if status == "failed":
-                    rows = conn.execute(
-                        """SELECT * FROM batches
-                           WHERE status IN ('failed','partial','cancelled')
-                           ORDER BY created_at DESC LIMIT ?""", (limit,)
-                    ).fetchall()
-                else:
-                    rows = conn.execute(
-                        "SELECT * FROM batches WHERE status = ? ORDER BY created_at DESC LIMIT ?",
-                        (status, limit),
-                    ).fetchall()
+        conditions: list[str] = []
+        params: list = []
+        if status:
+            if status == "failed":
+                conditions.append("status IN ('failed','partial','cancelled')")
             else:
-                rows = conn.execute(
-                    "SELECT * FROM batches ORDER BY created_at DESC LIMIT ?", (limit,)
-                ).fetchall()
+                conditions.append("status = ?")
+                params.append(status)
+        if media_type in {"image", "video"}:
+            conditions.append("media_type = ?")
+            params.append(media_type)
+        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        params.append(limit)
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM batches {where} ORDER BY created_at DESC LIMIT ?", params
+            ).fetchall()
         return [self._decode(row) for row in rows]
 
     def list_items(self, batch_id: str, statuses: Iterable[str] | None = None) -> list[dict]:

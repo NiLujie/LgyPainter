@@ -47,6 +47,13 @@ class VideoModelTests(unittest.TestCase):
                 generate_audio=True,
             )
 
+    def test_seedance_reference_media_requires_https(self):
+        with self.assertRaisesRegex(ValueError, "HTTPS URL"):
+            build_video_payload(
+                model="sd-2.0-special", prompt="test", seconds=4,
+                resolution="720p", reference_videos=["http://example.com/video.mp4"],
+            )
+
 
 class VideoClientTests(unittest.TestCase):
     def test_submit_reads_task_id(self):

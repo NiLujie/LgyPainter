@@ -118,6 +118,11 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(batch["request"]["resolution"], "1080p")
         self.mock_manager.submit.assert_called_once_with(batch["id"])
 
+        filtered = self.client.get("/api/batches?media_type=video")
+        self.assertEqual(filtered.status_code, 200)
+        self.assertEqual(len(filtered.json()["batches"]), 1)
+        self.assertEqual(filtered.json()["batches"][0]["media_type"], "video")
+
 
 if __name__ == "__main__":
     unittest.main()

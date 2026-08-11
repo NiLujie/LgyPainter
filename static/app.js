@@ -3,10 +3,13 @@ const state = {
   status: null,
   batches: [],
   taskFilter: "",
+  mediaFilter: "",
   referenceFiles: [],
   referenceTokens: [],
   referenceBatchFiles: [],
   batchMode: "prompt",
+  videoMode: "single",
+  videoReferenceFiles: [],
   token: localStorage.getItem("lgypainter_access_token") || "",
   poller: null,
 };
@@ -65,11 +68,51 @@ function formatTime(timestamp) {
 function switchView(name) {
   $$(".view").forEach(view => view.classList.toggle("active", view.id === `view-${name}`));
   $$(".nav-item").forEach(item => item.classList.toggle("active", item.dataset.view === name));
-  $("#pageTitle").textContent = ({create:"快速生成", batch:"批量创作", tasks:"任务中心", system:"系统状态"})[name];
+  $("#pageTitle").textContent = ({create:"快速生成", video:"视频创作", batch:"批量创作", tasks:"任务中心", system:"系统状态"})[name];
   location.hash = name;
   $(".sidebar").classList.remove("open");
   if (name === "tasks") loadBatches();
   if (name === "system") loadStatus();
+}
+
+function fillVideoModels() {
+  const select = $("#videoModel");
+  const groups = {seedance2:"Seedance 2", sora:"Sora", gemini:"Gemini", veo:"Veo", grok:"Grok"};
+  select.innerHTML = Object.entries(groups).map(([family, label]) => {
+    const options = Object.entries(state.config.video_models)
+      .filter(([, capability]) => capability.family === family)
+      .map(([model, capability]) => `<option value="${escapeHtml(model)}">${escapeHtml(capability.label)}</option>`).join("");
+    return options ? `<optgroup label="${label}">${options}</optgroup>` : "";
+  }).join("");
+  select.addEventListener("change", updateVideoModelFields);
+  updateVideoModelFields();
+}
+
+function updateVideoModelFields() {
+  const capability = state.config.video_models[$("#videoModel").value];
+  if (!capability) return;
+  const seconds = Array.isArray(capability.seconds)
+    ? capability.seconds
+    : Array.from({length: capability.seconds.max - capability.seconds.min + 1}, (_, index) => capability.seconds.min + index);
+  $("#videoSeconds").innerHTML = seconds.map(value => `<option value="${value}">${value} 秒</option>`).join("");
+  $("#videoSize").innerHTML = capability.sizes.map(value => `<option value="${value}">${value}</option>`).join("");
+  const resolutions = capability.resolutions || [];
+  $("#videoResolutionField").classList.toggle("hidden", !resolutions.length);
+  $("#videoResolution").innerHTML = resolutions.map(value => `<option value="${value}">${value}</option>`).join("");
+  const seedance = capability.family === "seedance2";
+  $("#seedanceOptions").classList.toggle("hidden", !seedance);
+  if (state.videoReferenceFiles.length > capability.max_images) {
+    state.videoReferenceFiles = state.videoReferenceFiles.slice(0, capability.max_images);
+    renderVideoFiles();
+  }
+  $("#videoImageHint").textContent = capability.max_images
+    ? `该模型最多 ${capability.max_images} 张参考图，单图最大 10 MB`
+    : "该模型不接收参考图";
+  const secondsText = Array.isArray(capability.seconds)
+    ? capability.seconds.join(" / ")
+    : `${capability.seconds.min}–${capability.seconds.max}`;
+  $("#videoCapabilityText").innerHTML = `<span>${escapeHtml(capability.label)}</span><p>${secondsText} 秒 · 最多 ${capability.max_images} 张参考图${seedance ? " · 支持参考视频/音频" : ""}</p>`;
+  updateVideoEstimate();
 }
 
 function fillModels(modelSelect, sizeSelect) {
@@ -87,6 +130,7 @@ async function loadConfig() {
   fillModels($("#quickModel"), $("#quickSize"));
   fillModels($("#batchModel"), $("#batchSize"));
   fillModels($("#referenceBatchModel"), $("#referenceBatchSize"));
+  fillVideoModels();
   if (state.config.auth_required) {
     try { await api("/api/session/verify", {method:"POST"}); }
     catch { $("#authModal").classList.add("open"); }
@@ -121,8 +165,10 @@ function renderSystem(pool) {
 
 async function loadBatches() {
   try {
-    const query = state.taskFilter ? `?status=${encodeURIComponent(state.taskFilter)}` : "";
-    const result = await api(`/api/batches${query}`);
+    const params = new URLSearchParams();
+    if (state.taskFilter) params.set("status", state.taskFilter);
+    if (state.mediaFilter) params.set("media_type", state.mediaFilter);
+    const result = await api(`/api/batches${params.size ? `?${params}` : ""}`);
     state.batches = result.batches;
     renderRecent();
     renderTasks();
@@ -131,7 +177,8 @@ async function loadBatches() {
 
 function miniBatch(batch) {
   const percent = progress(batch);
-  return `<article class="mini-batch" data-batch-id="${batch.id}"><div class="mini-batch-head"><div><strong>${escapeHtml(batch.title)}</strong><small>${batch.succeeded}/${batch.total} 张 · ${statusLabel(batch.status)}</small></div><small>${percent}%</small></div><div class="mini-progress"><i style="width:${percent}%"></i></div></article>`;
+  const unit = batch.media_type === "video" ? "个视频" : "张";
+  return `<article class="mini-batch" data-batch-id="${batch.id}"><div class="mini-batch-head"><div><strong>${batch.media_type === "video" ? "▶ " : ""}${escapeHtml(batch.title)}</strong><small>${batch.succeeded}/${batch.total} ${unit} · ${statusLabel(batch.status)}</small></div><small>${percent}%</small></div><div class="mini-progress"><i style="width:${percent}%"></i></div></article>`;
 }
 
 function renderRecent() {
@@ -150,7 +197,9 @@ function renderTasks() {
   }
   root.innerHTML = state.batches.map(batch => {
     const percent = progress(batch);
-    return `<article class="task-card" data-id="${batch.id}"><div class="task-title"><strong>${escapeHtml(batch.title)}</strong><small>${escapeHtml(batch.model)} · ${escapeHtml(batch.size)} · ${formatTime(batch.created_at)}</small></div><div class="task-progress"><p><span>${batch.succeeded} 成功 · ${batch.failed} 失败</span><b>${percent}%</b></p><div class="progress-track"><i style="width:${percent}%"></i></div></div><span class="status-badge status-${batch.status}">${statusLabel(batch.status)}</span><span class="task-arrow">›</span></article>`;
+    const mediaLabel = batch.media_type === "video" ? "视频" : "图片";
+    const details = batch.media_type === "video" && batch.request ? ` · ${batch.request.seconds}秒${batch.request.resolution ? ` · ${batch.request.resolution}` : ""}` : "";
+    return `<article class="task-card" data-id="${batch.id}"><div class="task-title"><strong><span class="media-tag media-${batch.media_type}">${mediaLabel}</span>${escapeHtml(batch.title)}</strong><small>${escapeHtml(batch.model)} · ${escapeHtml(batch.size)}${details} · ${formatTime(batch.created_at)}</small></div><div class="task-progress"><p><span>${batch.succeeded} 成功 · ${batch.failed} 失败</span><b>${percent}%</b></p><div class="progress-track"><i style="width:${percent}%"></i></div></div><span class="status-badge status-${batch.status}">${statusLabel(batch.status)}</span><span class="task-arrow">›</span></article>`;
   }).join("");
   $$(".task-card", root).forEach(card => card.addEventListener("click", () => openBatch(card.dataset.id)));
 }
@@ -164,17 +213,80 @@ async function openBatch(batchId) {
     $("#drawerContent").innerHTML = `
       <div class="drawer-summary"><div><strong>${batch.total}</strong><span>总任务</span></div><div><strong>${batch.succeeded}</strong><span>已成功</span></div><div><strong>${batch.failed}</strong><span>失败</span></div><div><strong>${batch.cancelled}</strong><span>已停止</span></div></div>
       <div class="drawer-actions">${canCancel ? `<button class="secondary-button" id="cancelBatch">停止未提交任务</button>` : ""}${canRetry ? `<button class="primary-button" id="retryBatch"><span>重试失败项</span><b>↻</b></button>` : ""}</div>
-      <div class="item-grid">${batch.items.map(itemCard).join("")}</div>`;
+      <div class="item-grid">${batch.items.map(item => itemCard(item, batch.media_type)).join("")}</div>`;
     if (canCancel) $("#cancelBatch").addEventListener("click", () => batchAction(batchId, "cancel"));
     if (canRetry) $("#retryBatch").addEventListener("click", () => batchAction(batchId, "retry"));
     $("#taskDrawer").classList.add("open"); $("#drawerBackdrop").classList.add("open"); $("#taskDrawer").setAttribute("aria-hidden", "false");
   } catch (error) { toast(error.message, "error"); }
 }
 
-function itemCard(item) {
-  const image = item.result_paths?.[0];
-  const media = image ? `<img loading="lazy" src="/generated/${encodeURI(image)}" alt="生成结果 ${item.position}">` : item.status === "failed" ? `<div class="item-error">${escapeHtml(item.error || "生成失败")}</div>` : `<div class="item-error" style="color:#849087">${statusLabel(item.status)}</div>`;
+function itemCard(item, mediaType = "image") {
+  const result = item.result_paths?.[0];
+  const media = result && mediaType === "video"
+    ? `<video controls preload="metadata" src="/generated-videos/${encodeURI(result)}"></video><a class="download-link" href="/generated-videos/${encodeURI(result)}" download>下载视频</a>`
+    : result
+      ? `<img loading="lazy" src="/generated/${encodeURI(result)}" alt="生成结果 ${item.position}">`
+      : item.status === "failed"
+        ? `<div class="item-error">${escapeHtml(item.error || "生成失败")}</div>`
+        : `<div class="item-error" style="color:#849087">${statusLabel(item.status)}</div>`;
   return `<article class="item-card">${media}<div class="item-info"><p>${escapeHtml(item.prompt)}</p><small>#${item.position} · ${statusLabel(item.status)}${item.key_id ? ` · ${escapeHtml(item.key_id)}` : ""}</small></div></article>`;
+}
+
+function splitUrlLines(value) {
+  return [...new Set(value.split(/[\n,]/).map(item => item.trim()).filter(Boolean))];
+}
+
+function videoPrompts() {
+  if (state.videoMode === "single") return [$("#videoPrompt").value.trim()].filter(Boolean);
+  return [...new Set($("#videoPrompts").value.split("\n").map(value => value.trim()).filter(Boolean))];
+}
+
+function updateVideoEstimate() {
+  const prompts = videoPrompts();
+  $("#videoPromptLineCount").textContent = `${prompts.length} 条`;
+  $("#videoEstimate").textContent = prompts.length * Number($("#videoCount").value || 0);
+}
+
+function setVideoMode(mode) {
+  state.videoMode = mode;
+  $$('[data-video-mode]').forEach(button => button.classList.toggle("active", button.dataset.videoMode === mode));
+  $$('[data-video-prompt]').forEach(field => field.classList.toggle("hidden", field.dataset.videoPrompt !== mode));
+  updateVideoEstimate();
+}
+
+function renderVideoFiles() {
+  $("#videoFileChips").innerHTML = state.videoReferenceFiles.map(file => `<span class="file-chip">${escapeHtml(file.name)}</span>`).join("");
+}
+
+async function submitVideo(event) {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector("button[type=submit]");
+  setButtonLoading(button, true, "正在创建视频任务…");
+  try {
+    const capability = state.config.video_models[$("#videoModel").value];
+    const imageUrls = splitUrlLines($("#videoReferenceUrls").value);
+    if (imageUrls.length + state.videoReferenceFiles.length > capability.max_images) throw new Error(`该模型最多支持 ${capability.max_images} 张参考图`);
+    const tokens = await uploadReferenceFiles(state.videoReferenceFiles);
+    const prompts = videoPrompts();
+    const payload = {
+      title:$("#videoTitle").value.trim(), model:$("#videoModel").value,
+      prompt:state.videoMode === "single" ? (prompts[0] || "") : "",
+      prompts:state.videoMode === "batch" ? prompts : [],
+      count_per_prompt:Number($("#videoCount").value), seconds:Number($("#videoSeconds").value),
+      size:$("#videoSize").value, resolution:$("#videoResolution").value || "",
+      reference_urls:imageUrls, reference_tokens:tokens,
+    };
+    if (capability.family === "seedance2") {
+      payload.reference_mode = $("#videoReferenceMode").value;
+      payload.reference_videos = splitUrlLines($("#videoReferenceVideos").value);
+      payload.reference_audios = splitUrlLines($("#videoReferenceAudios").value);
+      payload.generate_audio = $("#videoGenerateAudio").checked;
+    }
+    const batch = await api("/api/video-batches", {method:"POST", body:JSON.stringify(payload)});
+    toast(`视频任务已创建：${batch.total} 个`, "success");
+    state.videoReferenceFiles = []; renderVideoFiles(); await loadBatches(); switchView("tasks"); openBatch(batch.id);
+  } catch (error) { toast(error.message, "error"); }
+  finally { setButtonLoading(button, false); }
 }
 
 async function batchAction(batchId, action) {
@@ -199,7 +311,6 @@ async function submitQuick(event) {
   const button = event.currentTarget.querySelector("button[type=submit]");
   setButtonLoading(button, true, "正在创建任务…");
   try {
-    if (state.referenceFiles.length && !state.config.features.local_reference_upload) throw new Error("尚未配置 CHEVERETO_API_KEY，请使用参考图 URL 或先配置图床");
     const tokens = await uploadReferenceFiles(state.referenceFiles);
     const payload = {
       kind:"quick", model:$("#quickModel").value, size:$("#quickSize").value,
@@ -244,7 +355,6 @@ function updateReferenceEstimate() {
 async function submitReferenceBatch(event) {
   event.preventDefault(); const button = event.currentTarget.querySelector("button[type=submit]"); setButtonLoading(button, true, "正在上传并创建…");
   try {
-    if (state.referenceBatchFiles.length && !state.config.features.local_reference_upload) throw new Error("尚未配置 CHEVERETO_API_KEY，请使用参考图 URL 或先配置图床");
     const tokens = await uploadReferenceFiles(state.referenceBatchFiles);
     const payload = {kind:"reference_batch", title:$("#referenceBatchTitle").value.trim(), model:$("#referenceBatchModel").value, size:$("#referenceBatchSize").value, prompt:$("#referenceBatchPrompt").value.trim(), count_per_prompt:Number($("#referenceBatchCount").value), reference_urls:referenceUrls(), reference_tokens:tokens};
     const batch = await api("/api/batches", {method:"POST", body:JSON.stringify(payload)});
@@ -276,6 +386,10 @@ function bindEvents() {
   $("#refreshButton").addEventListener("click", () => Promise.all([loadStatus(), loadBatches()]));
   $("#tasksRefresh").addEventListener("click", loadBatches); $("#systemRefresh").addEventListener("click", loadStatus);
   $("#quickForm").addEventListener("submit", submitQuick); $("#batchForm").addEventListener("submit", submitPromptBatch);
+  $("#videoForm").addEventListener("submit", submitVideo);
+  $$('[data-video-mode]').forEach(button => button.addEventListener("click", () => setVideoMode(button.dataset.videoMode)));
+  $("#videoPrompt").addEventListener("input", event => { $("#videoPromptCount").textContent = event.target.value.length; updateVideoEstimate(); });
+  $("#videoPrompts").addEventListener("input", updateVideoEstimate); $("#videoCount").addEventListener("input", updateVideoEstimate);
   $("#referenceBatchForm").addEventListener("submit", submitReferenceBatch);
   $$('[data-batch-mode]').forEach(button => button.addEventListener("click", () => setBatchMode(button.dataset.batchMode)));
   $("#quickPrompt").addEventListener("input", event => $("#quickPromptCount").textContent = event.target.value.length);
@@ -292,8 +406,14 @@ function bindEvents() {
   ["dragenter","dragover"].forEach(name => referenceZone.addEventListener(name, event => {event.preventDefault(); referenceZone.classList.add("dragover");}));
   ["dragleave","drop"].forEach(name => referenceZone.addEventListener(name, event => {event.preventDefault(); referenceZone.classList.remove("dragover");}));
   referenceZone.addEventListener("drop", event => { state.referenceBatchFiles=[...event.dataTransfer.files].filter(file=>file.type.startsWith("image/")).slice(0,50); renderReferenceBatchFiles(); });
+  $("#videoReferenceFiles").addEventListener("change", event => { const max=state.config.video_models[$("#videoModel").value].max_images; state.videoReferenceFiles=[...event.target.files].slice(0,max); renderVideoFiles(); });
+  const videoZone = $("#videoUploadZone");
+  ["dragenter","dragover"].forEach(name => videoZone.addEventListener(name, event => {event.preventDefault(); videoZone.classList.add("dragover");}));
+  ["dragleave","drop"].forEach(name => videoZone.addEventListener(name, event => {event.preventDefault(); videoZone.classList.remove("dragover");}));
+  videoZone.addEventListener("drop", event => { const max=state.config.video_models[$("#videoModel").value].max_images; state.videoReferenceFiles=[...event.dataTransfer.files].filter(file=>file.type.startsWith("image/")).slice(0,max); renderVideoFiles(); });
   $("#drawerClose").addEventListener("click", closeDrawer); $("#drawerBackdrop").addEventListener("click", closeDrawer);
-  $("#taskFilters").addEventListener("click", event => { const button=event.target.closest(".filter"); if(!button)return; $$(".filter").forEach(item=>item.classList.remove("active")); button.classList.add("active"); state.taskFilter=button.dataset.status; loadBatches(); });
+  $("#taskFilters").addEventListener("click", event => { const button=event.target.closest(".filter"); if(!button)return; $$(".filter", $("#taskFilters")).forEach(item=>item.classList.remove("active")); button.classList.add("active"); state.taskFilter=button.dataset.status; loadBatches(); });
+  $("#mediaFilters").addEventListener("click", event => { const button=event.target.closest(".filter"); if(!button)return; $$(".filter", $("#mediaFilters")).forEach(item=>item.classList.remove("active")); button.classList.add("active"); state.mediaFilter=button.dataset.media; loadBatches(); });
   $("#authForm").addEventListener("submit", async event => { event.preventDefault(); state.token=$("#accessToken").value; try { await api("/api/session/verify", {method:"POST"}); localStorage.setItem("lgypainter_access_token", state.token); $("#authModal").classList.remove("open"); $("#authError").textContent=""; await Promise.all([loadStatus(),loadBatches()]); } catch(error){ $("#authError").textContent=error.message; } });
   window.addEventListener("hashchange", () => switchView(location.hash.slice(1) || "create"));
 }

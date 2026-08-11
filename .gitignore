@@ -1,5 +1,6 @@
 .venv/
 generated_images/
+generated_videos/
 .env
 *.pyc
 __pycache__/

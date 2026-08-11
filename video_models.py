@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from typing import Any
+from urllib.parse import urlparse
 
 
 COMMON_VIDEO_SIZES = ["16:9", "9:16"]
@@ -98,6 +99,11 @@ def _clean_list(values: list[str] | None) -> list[str]:
     return list(dict.fromkeys(value.strip() for value in (values or []) if value.strip()))
 
 
+def _require_https(values: list[str], label: str) -> None:
+    if any(urlparse(value).scheme != "https" or not urlparse(value).netloc for value in values):
+        raise ValueError(f"{label}必须使用可访问的 HTTPS URL")
+
+
 def build_video_payload(
     *, model: str, prompt: str, seconds: int | str, size: str = "",
     resolution: str = "", images: list[str] | None = None,
@@ -157,6 +163,8 @@ def build_video_payload(
 
     video_values = _clean_list(reference_videos)
     audio_values = _clean_list(reference_audios)
+    _require_https(video_values, "参考视频")
+    _require_https(audio_values, "参考音频")
     if len(video_values) > capability["max_reference_videos"]:
         raise ValueError("参考视频最多 3 个")
     if len(audio_values) > capability["max_reference_audios"]:

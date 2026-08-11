@@ -314,8 +314,10 @@ def create_video_batch(payload: VideoBatchCreate):
 
 
 @app.get("/api/batches", dependencies=[Depends(require_access)])
-def list_batches(limit: int = 50, status: str | None = None):
-    return {"batches": store.list_batches(min(max(limit, 1), 100), status)}
+def list_batches(limit: int = 50, status: str | None = None,
+                 media_type: str | None = None):
+    return {"batches": store.list_batches(
+        min(max(limit, 1), 100), status, media_type)}
 
 
 @app.get("/api/batches/{batch_id}", dependencies=[Depends(require_access)])

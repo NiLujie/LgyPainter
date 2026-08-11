@@ -51,6 +51,25 @@ class BatchStoreTests(unittest.TestCase):
         statuses = [item["status"] for item in self.store.list_items(batch_id)]
         self.assertEqual(statuses, ["running", "cancelled"])
 
+    def test_interrupted_video_resumes_existing_provider_task(self):
+        batch_id = self.store.create_batch(
+            "video", "resume", "sora-2", "16:9", self.tmp.name,
+            [{"prompt": "video", "options": {"seconds": 4}}],
+            media_type="video", request={"seconds": 4},
+        )
+        item = self.store.list_items(batch_id)[0]
+        self.store.set_batch_status(batch_id, "running")
+        self.store.set_item_running(item["id"])
+        self.store.bind_provider_task(item["id"], "provider-video", "key-bound")
+
+        self.store.recover_interrupted()
+
+        batch = self.store.get_batch(batch_id, include_items=True)
+        self.assertEqual(batch["status"], "queued")
+        self.assertEqual(batch["items"][0]["status"], "pending")
+        self.assertEqual(batch["items"][0]["provider_task_id"], "provider-video")
+        self.assertEqual(batch["items"][0]["key_id"], "key-bound")
+
 
 class BatchConcurrencyTests(unittest.TestCase):
     def test_configured_capacity_matches_small_team_limits(self):
@@ -99,6 +118,48 @@ class BatchConcurrencyTests(unittest.TestCase):
             self.assertEqual(store.get_batch(batch_id)["status"], "completed")
             self.assertLessEqual(peak, 5)
             self.assertEqual(peak, 5)
+
+    def test_video_batch_uses_two_generation_workers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = BatchStore(os.path.join(tmp, "video.sqlite3"))
+            batch_id = store.create_batch(
+                "video", "video concurrency", "sora-2", "16:9", tmp,
+                [{"prompt": f"video {index}", "options": {"seconds": 4}}
+                 for index in range(6)],
+                media_type="video", request={"seconds": 4},
+            )
+            manager = BatchManager(store)
+            active = 0
+            peak = 0
+            lock = threading.Lock()
+
+            def fake_video(_payload, _save_dir, on_submitted=None):
+                nonlocal active, peak
+                with lock:
+                    active += 1
+                    peak = max(peak, active)
+                if on_submitted:
+                    on_submitted(f"video-{threading.get_ident()}", "key-test")
+                time.sleep(0.03)
+                with lock:
+                    active -= 1
+                return "video", [os.path.join(tmp, "result.mp4")], "ok"
+
+            with patch.object(batch_manager, "key_pool", KeyPool([f"key-{i}" for i in range(10)])), \
+                 patch.object(batch_manager, "generate_video_and_wait", side_effect=fake_video), \
+                 patch.object(BatchManager, "_materialize_results", return_value=["result.mp4"]):
+                manager.submit(batch_id)
+                deadline = time.time() + 5
+                while time.time() < deadline:
+                    if store.get_batch(batch_id)["status"] in {"completed", "failed", "partial"}:
+                        break
+                    time.sleep(0.02)
+                else:
+                    self.fail("video batch did not finish")
+
+            manager.shutdown()
+            self.assertEqual(store.get_batch(batch_id)["status"], "completed")
+            self.assertEqual(peak, 2)
 
 
 if __name__ == "__main__":

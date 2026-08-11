@@ -18,6 +18,7 @@
       </a>
       <nav class="nav-list" aria-label="主导航">
         <button class="nav-item active" data-view="create"><span>✦</span>快速生成</button>
+        <button class="nav-item" data-view="video"><span>▶</span>视频创作</button>
         <button class="nav-item" data-view="batch"><span>▦</span>批量创作</button>
         <button class="nav-item" data-view="tasks"><span>◷</span>任务中心</button>
         <button class="nav-item" data-view="system"><span>⌁</span>系统状态</button>
@@ -34,7 +35,7 @@
     <main class="main-content">
       <header class="topbar">
         <button class="mobile-menu" id="mobileMenu" aria-label="打开导航">☰</button>
-        <div><p class="eyebrow">AI IMAGE STUDIO</p><h1 id="pageTitle">快速生成</h1></div>
+          <div><p class="eyebrow">AI MEDIA STUDIO</p><h1 id="pageTitle">快速生成</h1></div>
         <div class="top-actions">
           <span class="live-pill"><i></i><span id="liveStatus">系统就绪</span></span>
           <button class="icon-button" id="refreshButton" title="刷新">↻</button>
@@ -84,6 +85,56 @@
             <div id="recentBatches" class="batch-stack empty-state"><span>◇</span><p>还没有任务</p><small>提交后，进度会在这里实时更新</small></div>
           </aside>
         </div>
+      </section>
+
+      <section class="view" id="view-video">
+        <div class="section-intro video-intro">
+          <div><span class="hero-kicker">MOTION STUDIO</span><h2>从一帧灵感，到一段故事。</h2><p>支持 Sora、Gemini、Veo、Grok 与 Seedance 2，后台持续轮询并安全下载成品。</p></div>
+          <div class="limit-card video-limit"><strong id="videoEstimate">1</strong><span>预计生成视频</span></div>
+        </div>
+        <div class="batch-mode-switch" id="videoModeSwitch"><button class="active" type="button" data-video-mode="single">单条 Prompt</button><button type="button" data-video-mode="batch">Prompt 批量</button></div>
+        <form class="panel video-form" id="videoForm">
+          <div class="video-layout">
+            <div class="video-main-fields">
+              <div class="panel-head"><div><span class="step warm">01</span><h3>描述动态画面</h3></div><span class="muted">视频生成耗时较长，可离开页面</span></div>
+              <label class="field prompt-field" data-video-prompt="single"><span>视频 Prompt</span><textarea id="videoPrompt" rows="8" maxlength="20000" placeholder="例如：雨夜城市街道，车辆灯光倒映在路面，电影感镜头缓慢推进……"></textarea><small><span id="videoPromptCount">0</span> / 20,000</small></label>
+              <label class="field hidden" data-video-prompt="batch"><span>批量 Prompt（每行一条）</span><textarea id="videoPrompts" rows="10" placeholder="每行一条视频 Prompt，自动去空和去重……"></textarea><small class="field-hint" id="videoPromptLineCount">0 条</small></label>
+              <div class="divider"><span>参考图片</span></div>
+              <label class="field"><span>图片 URL</span><textarea id="videoReferenceUrls" rows="4" placeholder="每行一个 URL，也支持英文逗号分隔"></textarea></label>
+              <label class="upload-zone" id="videoUploadZone">
+                <input id="videoReferenceFiles" type="file" accept="image/*" multiple hidden>
+                <span class="upload-symbol">＋</span><strong>拖入或选择本地参考图</strong><small id="videoImageHint">数量限制随模型自动调整，单图最大 10 MB</small>
+              </label>
+              <div class="file-chips" id="videoFileChips"></div>
+
+              <div class="seedance-options hidden" id="seedanceOptions">
+                <div class="divider"><span>Seedance 参考媒体与音频</span></div>
+                <div class="field-row two">
+                  <label class="field"><span>参考方式</span><select id="videoReferenceMode"><option value="">自动</option><option value="frame">frame · 帧参考</option><option value="media">media · 媒体参考</option></select></label>
+                  <label class="field toggle-field"><span>生成音频</span><span class="toggle-line"><input id="videoGenerateAudio" type="checkbox"><b>随视频生成音频</b></span></label>
+                </div>
+                <label class="field"><span>参考视频 URL（最多 3 个）</span><textarea id="videoReferenceVideos" rows="3" placeholder="每行一个 HTTPS 视频 URL"></textarea></label>
+                <label class="field"><span>参考音频 URL（最多 3 个）</span><textarea id="videoReferenceAudios" rows="3" placeholder="每行一个 HTTPS 音频 URL"></textarea></label>
+                <div class="capacity-note"><span>◎</span><p><strong>Seedance 素材上限</strong><br>图片最多 9 张，视频最多 3 个，音频最多 3 个，三类合计最多 12 个。</p></div>
+              </div>
+            </div>
+
+            <div class="video-settings">
+              <div class="panel-head"><div><span class="step">02</span><h3>设置视频</h3></div></div>
+              <label class="field"><span>任务名称</span><input id="videoTitle" type="text" maxlength="80" placeholder="例如：新品发布短片"></label>
+              <label class="field"><span>模型</span><select id="videoModel"></select></label>
+              <div class="field-row two">
+                <label class="field"><span>时长</span><select id="videoSeconds"></select></label>
+                <label class="field"><span>画面尺寸</span><select id="videoSize"></select></label>
+              </div>
+              <label class="field hidden" id="videoResolutionField"><span>分辨率</span><select id="videoResolution"></select></label>
+              <label class="field"><span>每条 Prompt 生成</span><div class="number-suffix"><input id="videoCount" type="number" min="1" max="50" value="1"><span>个</span></div></label>
+              <div class="model-capability" id="videoCapabilityText"></div>
+              <div class="capacity-note"><span>▶</span><p><strong>视频调度</strong><br>默认每批 2 路并发；提交后关闭页面不会停止任务。</p></div>
+              <button class="primary-button" type="submit"><span>创建视频任务</span><b>→</b></button>
+            </div>
+          </div>
+        </form>
       </section>
 
       <section class="view" id="view-batch">
@@ -141,6 +192,7 @@
         <div class="filter-row" id="taskFilters">
           <button class="filter active" data-status="">全部</button><button class="filter" data-status="running">运行中</button><button class="filter" data-status="queued">排队中</button><button class="filter" data-status="completed">已完成</button><button class="filter" data-status="failed">需处理</button>
         </div>
+        <div class="filter-row media-filters" id="mediaFilters"><button class="filter active" data-media="">全部媒介</button><button class="filter" data-media="image">图片</button><button class="filter" data-media="video">视频</button></div>
         <div class="task-list" id="taskList"></div>
       </section>
 
@@ -148,7 +200,7 @@
         <div class="section-intro compact"><div><span class="hero-kicker">SYSTEM PULSE</span><h2>轻量，但足够稳定。</h2><p>真实 Key 永不发送到浏览器；这里只展示脱敏后的池运行状态。</p></div></div>
         <div class="system-grid">
           <div class="panel system-overview"><div class="panel-head"><div><span class="step">POOL</span><h3>Key 池概况</h3></div></div><div class="system-metrics" id="systemMetrics"></div></div>
-          <div class="panel concurrency-card"><div class="panel-head"><div><span class="step warm">FLOW</span><h3>调度容量</h3></div></div><div class="flow-visual"><div><strong>2</strong><span>活跃批次</span></div><b>×</b><div><strong>5</strong><span>单批并发</span></div><b>=</b><div class="accent"><strong>10</strong><span>最大生成槽</span></div></div><p>当 Key 少于并发槽位时，任务会安全等待；不会绕过 Key 池或泄露凭据。</p></div>
+          <div class="panel concurrency-card"><div class="panel-head"><div><span class="step warm">FLOW</span><h3>调度容量</h3></div></div><div class="flow-visual"><div><strong>2</strong><span>活跃批次</span></div><b>·</b><div><strong>5</strong><span>图片并发</span></div><b>/</b><div class="accent"><strong>2</strong><span>视频并发</span></div></div><p>图片与视频共用 Key 池；视频采用更保守的两路并发，Key 不足时任务会安全等待。</p></div>
         </div>
         <div class="panel key-panel"><div class="panel-head"><div><span class="step">KEYS</span><h3>运行状态</h3></div><button class="text-button" id="systemRefresh">立即刷新</button></div><div class="key-grid" id="keyGrid"></div></div>
       </section>
