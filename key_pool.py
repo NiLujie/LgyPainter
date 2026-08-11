@@ -1,4 +1,4 @@
-"""适用于小团队单进程部署的线程安全 API Key 池。"""
+"""用于单进程部署的线程安全 API Key 池。"""
 from __future__ import annotations
 
 import hashlib
