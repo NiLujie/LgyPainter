@@ -1,0 +1,106 @@
+import os
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import generation_service
+from api_client import APIError
+from key_pool import KeyPool, KeyPoolError
+from task_store import TaskStore
+
+
+class KeyPoolTests(unittest.TestCase):
+    def test_rotates_by_least_acquired(self):
+        pool = KeyPool(["key-a", "key-b"])
+        first = pool.acquire()
+        first_id = first.key_id
+        first.release()
+        second = pool.acquire()
+        self.assertNotEqual(first_id, second.key_id)
+        second.release()
+
+    def test_unauthorized_key_is_disabled(self):
+        pool = KeyPool(["key-a", "key-b"])
+        lease = pool.acquire()
+        disabled_id = lease.key_id
+        lease.release(False, APIError("unauthorized", status_code=401))
+        states = {item["key_id"]: item for item in pool.snapshot()}
+        self.assertFalse(states[disabled_id]["enabled"])
+
+    def test_unknown_bound_key_fails_immediately(self):
+        pool = KeyPool(["key-a"])
+        with self.assertRaises(KeyPoolError):
+            pool.acquire(timeout=10, key_id="key-missing")
+
+
+class TaskStoreTests(unittest.TestCase):
+    def test_binding_survives_new_store_instance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "tasks.sqlite3")
+            TaskStore(path).bind("task-1", "key-1")
+            self.assertEqual(TaskStore(path).get_key_id("task-1"), "key-1")
+
+
+class GenerationServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.old_pool = generation_service.key_pool
+        self.old_store = generation_service.task_store
+        generation_service.key_pool = KeyPool(["key-a", "key-b"])
+        generation_service.task_store = TaskStore(
+            os.path.join(self.tmp.name, "tasks.sqlite3")
+        )
+
+    def tearDown(self):
+        generation_service.key_pool = self.old_pool
+        generation_service.task_store = self.old_store
+        self.tmp.cleanup()
+
+    def test_generation_uses_one_key_for_full_lifecycle(self):
+        used_keys = []
+
+        def submit(key, *_args, **_kwargs):
+            used_keys.append(("submit", key))
+            return "task-1"
+
+        def poll(key, _task_id):
+            used_keys.append(("poll", key))
+            return {"status": "completed"}
+
+        def fetch(key, _task_id, _save_dir):
+            used_keys.append(("fetch", key))
+            return ["https://example.test/image.png"], "ok"
+
+        with patch.object(generation_service, "submit_task", side_effect=submit), \
+             patch.object(generation_service, "poll_task", side_effect=poll), \
+             patch.object(generation_service, "fetch_results", side_effect=fetch):
+            task_id, images, _ = generation_service.generate_and_wait(
+                "model", "prompt", "1024x1024"
+            )
+
+        self.assertEqual(task_id, "task-1")
+        self.assertEqual(len(images), 1)
+        self.assertEqual({key for _, key in used_keys}, {"key-a"})
+        self.assertIsNotNone(generation_service.task_store.get_key_id("task-1"))
+
+    def test_submit_retries_with_another_key_after_401(self):
+        attempted = []
+
+        def submit(key, *_args, **_kwargs):
+            attempted.append(key)
+            if key == "key-a":
+                raise APIError("unauthorized", status_code=401)
+            return "task-2"
+
+        with patch.object(generation_service, "submit_task", side_effect=submit):
+            task_id = generation_service.submit_managed_task(
+                "model", "prompt", "1024x1024"
+            )
+
+        self.assertEqual(task_id, "task-2")
+        self.assertEqual(attempted, ["key-a", "key-b"])
+        self.assertFalse(generation_service.key_pool.snapshot()[0]["enabled"])
+
+
+if __name__ == "__main__":
+    unittest.main()
