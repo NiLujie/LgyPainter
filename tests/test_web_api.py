@@ -60,7 +60,7 @@ class WebApiTests(unittest.TestCase):
     def test_config_exposes_fixed_capacity(self):
         response = self.client.get("/api/config")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["version"], "5.1.0")
+        self.assertEqual(response.json()["version"], "5.1.1")
         limits = response.json()["limits"]
         self.assertEqual(limits["max_active_batches"], 2)
         self.assertEqual(limits["generation_concurrency_per_batch"], 5)

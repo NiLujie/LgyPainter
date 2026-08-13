@@ -44,7 +44,7 @@ button { color: inherit; }
 .brand small { color: var(--muted); font-size: 11px; letter-spacing: .08em; }
 .nav-list { display: flex; flex-direction: column; gap: 7px; margin-top: 36px; }
 .nav-item { border: 0; background: transparent; border-radius: 14px; padding: 13px 14px; display: flex; align-items: center; gap: 12px; cursor: pointer; color: #647069; text-align: left; transition: .2s ease; }
-.nav-item span { width: 24px; text-align: center; font-size: 17px; }
+.nav-item .nav-icon { width: 24px; flex: 0 0 24px; text-align: center; font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Android Emoji", sans-serif; font-size: 18px; line-height: 1; }
 .nav-item:hover { background: rgba(255,255,255,.7); color: var(--ink); transform: translateX(2px); }
 .nav-item.active { color: white; background: var(--green); box-shadow: 0 12px 28px rgba(31,96,69,.18); }
 .sidebar-foot { margin-top: auto; }
