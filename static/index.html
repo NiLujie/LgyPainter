@@ -19,9 +19,8 @@
         <span><strong>LgyPainter</strong><small>灵感鸭工作台</small></span>
       </a>
       <nav class="nav-list" aria-label="主导航">
-        <button class="nav-item active" data-view="create"><span>✦</span>快速生成</button>
+        <button class="nav-item active" data-view="create"><span>✦</span>图片创作</button>
         <button class="nav-item" data-view="video"><span>▶</span>视频创作</button>
-        <button class="nav-item" data-view="batch"><span>▦</span>批量创作</button>
         <button class="nav-item" data-view="tasks"><span>◷</span>任务中心</button>
         <button class="nav-item" data-view="system"><span>⌁</span>系统状态</button>
       </nav>
@@ -37,7 +36,7 @@
     <main class="main-content">
       <header class="topbar">
         <button class="mobile-menu" id="mobileMenu" aria-label="打开导航">☰</button>
-          <div><h1 id="pageTitle">快速生成</h1></div>
+          <div><h1 id="pageTitle">图片创作</h1></div>
         <div class="top-actions">
           <span class="live-pill"><i></i><span id="liveStatus">系统就绪</span></span>
           <button class="icon-button" id="refreshButton" title="刷新">↻</button>
@@ -46,35 +45,38 @@
 
       <section class="view active" id="view-create">
         <div class="utility-bar">
-          <div class="utility-copy"><strong>运行容量</strong><span>任务由 Key 池自动调度</span></div>
-          <div class="utility-metrics">
-            <div><strong id="heroAvailableKeys">—</strong><span>可用 Key</span></div>
-            <div><strong>2</strong><span>并行批次</span></div>
-            <div><strong>5</strong><span>单批并发</span></div>
-          </div>
+          <div class="utility-copy"><strong>图片任务</strong><span>单条或批量 Prompt 均由 Key 池自动调度</span></div>
+          <div class="utility-count"><strong id="imageEstimate">1</strong><span>预计生成</span></div>
         </div>
-
-        <div class="workspace-grid">
-          <form class="panel creation-panel" id="quickForm">
-            <div class="panel-head"><div><span class="step">01</span><h3>描述你的画面</h3></div><span class="muted">必填</span></div>
-            <label class="field prompt-field">
-              <span>Prompt</span>
-              <textarea id="quickPrompt" rows="7" maxlength="20000" placeholder="例如：一只戴着飞行员护目镜的橘猫，驾驶复古双翼飞机穿过云海，电影级光影，细节丰富……" required></textarea>
-              <small><span id="quickPromptCount">0</span> / 20,000</small>
-            </label>
-            <div class="field-row three">
+        <div class="batch-mode-switch" id="imageModeSwitch"><button class="active" type="button" data-image-mode="single">单条 Prompt</button><button type="button" data-image-mode="batch">Prompt 批量</button></div>
+        <form class="panel video-form" id="imageForm">
+          <div class="video-layout">
+            <div>
+              <div class="panel-head"><div><span class="step">01</span><h3>描述你的画面</h3></div><span class="muted" id="imagePromptSummary">必填</span></div>
+              <label class="field prompt-field" data-image-prompt="single">
+                <span>图片 Prompt</span>
+                <textarea id="quickPrompt" rows="10" maxlength="20000" placeholder="例如：一只戴着飞行员护目镜的橘猫，驾驶复古双翼飞机穿过云海，电影级光影，细节丰富……"></textarea>
+                <small><span id="quickPromptCount">0</span> / 20,000</small>
+              </label>
+              <div data-image-prompt="batch" class="hidden">
+                <label class="field"><span>批量 Prompt（每行一条）</span><textarea id="batchPrompts" rows="12" placeholder="每行一条图片 Prompt，自动去空和去重……"></textarea></label>
+                <label class="compact-upload">
+                  <input id="promptFile" type="file" accept=".txt,.csv,.xlsx,.jsonl" hidden>
+                  <span>⇧</span><div><strong>导入 Prompt 文件</strong><small>TXT / CSV / XLSX / JSONL</small></div>
+                </label>
+              </div>
+            </div>
+            <div class="video-settings">
+              <div class="panel-head"><div><span class="step warm">02</span><h3>设置图片</h3></div></div>
+              <label class="field"><span>任务名称</span><input id="imageTitle" type="text" maxlength="80" placeholder="可选，例如：秋季产品概念图"></label>
               <label class="field"><span>模型</span><select id="quickModel"></select></label>
               <label class="field"><span>画布尺寸</span><select id="quickSize"></select></label>
-              <label class="field"><span>生成数量</span><input id="quickCount" type="number" min="1" max="1000" value="1"></label>
+              <label class="field"><span>每条 Prompt 生成</span><div class="number-suffix"><input id="quickCount" type="number" min="1" max="1000" value="1"><span>张</span></div></label>
+              <div class="capacity-note"><span>⚡</span><p><strong>图片调度</strong><br>单批最多 5 路并发、1000 张图片；页面关闭后任务继续运行。</p></div>
+              <button class="primary-button" type="submit"><span>创建图片任务</span><b>→</b></button>
             </div>
-            <button class="primary-button" type="submit"><span>开始生成</span><b>→</b></button>
-          </form>
-
-          <aside class="panel activity-panel">
-            <div class="panel-head"><div><span class="step warm">LIVE</span><h3>最近任务</h3></div><button class="text-button" data-go="tasks">查看全部</button></div>
-            <div id="recentBatches" class="batch-stack empty-state"><span>◇</span><p>还没有任务</p><small>提交后，进度会在这里实时更新</small></div>
-          </aside>
-        </div>
+          </div>
+        </form>
       </section>
 
       <section class="view" id="view-video">
@@ -105,31 +107,6 @@
               <div class="model-capability" id="videoCapabilityText"></div>
               <div class="capacity-note"><span>▶</span><p><strong>视频调度</strong><br>默认每批 2 路并发；提交后关闭页面不会停止任务。</p></div>
               <button class="primary-button" type="submit"><span>创建视频任务</span><b>→</b></button>
-            </div>
-          </div>
-        </form>
-      </section>
-
-      <section class="view" id="view-batch">
-        <div class="utility-bar"><div class="utility-copy"><strong>批量图片</strong><span>每行一条 Prompt，单批最多生成 1000 张</span></div><div class="utility-count"><strong id="batchEstimate">0</strong><span>预计生成</span></div></div>
-        <form class="panel batch-form" id="batchForm">
-          <div class="batch-layout">
-            <div>
-              <div class="panel-head"><div><span class="step">01</span><h3>提供 Prompt 列表</h3></div><span class="muted" id="promptLineCount">0 条</span></div>
-              <label class="field"><textarea id="batchPrompts" rows="16" placeholder="每行一条 Prompt，自动去空和去重……"></textarea></label>
-              <label class="compact-upload">
-                <input id="promptFile" type="file" accept=".txt,.csv,.xlsx,.jsonl" hidden>
-                <span>⇧</span><div><strong>导入 Prompt 文件</strong><small>TXT / CSV / XLSX / JSONL</small></div>
-              </label>
-            </div>
-            <div class="batch-settings">
-              <div class="panel-head"><div><span class="step">02</span><h3>设置批次</h3></div></div>
-              <label class="field"><span>批次名称</span><input id="batchTitle" type="text" maxlength="80" placeholder="例如：秋季产品概念图"></label>
-              <label class="field"><span>模型</span><select id="batchModel"></select></label>
-              <label class="field"><span>画布尺寸</span><select id="batchSize"></select></label>
-              <label class="field"><span>每条 Prompt 生成</span><div class="number-suffix"><input id="batchCount" type="number" min="1" max="1000" value="1"><span>张</span></div></label>
-              <div class="capacity-note"><span>⚡</span><p><strong>并发策略</strong><br>单批次最多 5 路，最多 2 个批次同时运行。</p></div>
-              <button class="primary-button" type="submit"><span>创建批量任务</span><b>→</b></button>
             </div>
           </div>
         </form>
