@@ -133,6 +133,28 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(len(filtered.json()["batches"]), 1)
         self.assertEqual(filtered.json()["batches"][0]["media_type"], "video")
 
+    def test_prompt_file_import_can_feed_video_batch(self):
+        imported = self.client.post(
+            "/api/uploads/prompts",
+            files={"file": (
+                "video-prompts.txt",
+                "云海中的帆船\n雨夜霓虹街道\n云海中的帆船\n",
+                "text/plain",
+            )},
+        )
+        self.assertEqual(imported.status_code, 200, imported.text)
+        prompts = imported.json()["prompts"]
+        self.assertEqual(prompts, ["云海中的帆船", "雨夜霓虹街道"])
+
+        response = self.client.post("/api/video-batches", json={
+            "model": "sora-2",
+            "prompts": prompts,
+            "seconds": 4,
+            "size": "16:9",
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["total"], 2)
+
     def test_legacy_reference_batch_cannot_be_retried(self):
         batch_id = self.store.create_batch(
             "quick", "legacy", "gpt-image-2", "1024x1024",

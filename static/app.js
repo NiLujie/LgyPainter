@@ -212,8 +212,8 @@ function videoPrompts() {
 
 function updateVideoEstimate() {
   const prompts = videoPrompts();
-  $("#videoPromptLineCount").textContent = `${prompts.length} 条`;
   $("#videoEstimate").textContent = prompts.length * Number($("#videoCount").value || 0);
+  $("#videoPromptSummary").textContent = state.videoMode === "single" ? "必填" : `${prompts.length} 条`;
 }
 
 function setVideoMode(mode) {
@@ -296,9 +296,9 @@ async function submitImage(event) {
   finally { setButtonLoading(button, false); }
 }
 
-async function importPromptFile(file) {
+async function importPromptFile(file, target, updateEstimate) {
   const form = new FormData(); form.append("file", file);
-  try { const result = await api("/api/uploads/prompts", {method:"POST", body:form}); $("#batchPrompts").value = result.prompts.join("\n"); updateImageEstimate(); toast(`已导入 ${result.count} 条 Prompt`, "success"); }
+  try { const result = await api("/api/uploads/prompts", {method:"POST", body:form}); $(target).value = result.prompts.join("\n"); updateEstimate(); toast(`已导入 ${result.count} 条 Prompt`, "success"); }
   catch (error) { toast(error.message, "error"); }
 }
 
@@ -316,7 +316,8 @@ function bindEvents() {
   $("#videoPrompts").addEventListener("input", updateVideoEstimate); $("#videoCount").addEventListener("input", updateVideoEstimate);
   $("#quickPrompt").addEventListener("input", event => { $("#quickPromptCount").textContent = event.target.value.length; updateImageEstimate(); });
   $("#batchPrompts").addEventListener("input", updateImageEstimate); $("#quickCount").addEventListener("input", updateImageEstimate);
-  $("#promptFile").addEventListener("change", event => event.target.files[0] && importPromptFile(event.target.files[0]));
+  $("#promptFile").addEventListener("change", event => event.target.files[0] && importPromptFile(event.target.files[0], "#batchPrompts", updateImageEstimate));
+  $("#videoPromptFile").addEventListener("change", event => event.target.files[0] && importPromptFile(event.target.files[0], "#videoPrompts", updateVideoEstimate));
   $("#drawerClose").addEventListener("click", closeDrawer); $("#drawerBackdrop").addEventListener("click", closeDrawer);
   $("#taskFilters").addEventListener("click", event => { const button=event.target.closest(".filter"); if(!button)return; $$(".filter", $("#taskFilters")).forEach(item=>item.classList.remove("active")); button.classList.add("active"); state.taskFilter=button.dataset.status; loadBatches(); });
   $("#mediaFilters").addEventListener("click", event => { const button=event.target.closest(".filter"); if(!button)return; $$(".filter", $("#mediaFilters")).forEach(item=>item.classList.remove("active")); button.classList.add("active"); state.mediaFilter=button.dataset.media; loadBatches(); });

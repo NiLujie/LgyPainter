@@ -88,14 +88,20 @@
         <form class="panel video-form" id="videoForm">
           <div class="video-layout">
             <div class="video-main-fields">
-              <div class="panel-head"><div><span class="step warm">01</span><h3>描述动态画面</h3></div><span class="muted">视频生成耗时较长，可离开页面</span></div>
-              <label class="field prompt-field" data-video-prompt="single"><span>视频 Prompt</span><textarea id="videoPrompt" rows="8" maxlength="20000" placeholder="例如：雨夜城市街道，车辆灯光倒映在路面，电影感镜头缓慢推进……"></textarea><small><span id="videoPromptCount">0</span> / 20,000</small></label>
-              <label class="field hidden" data-video-prompt="batch"><span>批量 Prompt（每行一条）</span><textarea id="videoPrompts" rows="10" placeholder="每行一条视频 Prompt，自动去空和去重……"></textarea><small class="field-hint" id="videoPromptLineCount">0 条</small></label>
+              <div class="panel-head"><div><span class="step">01</span><h3>描述动态画面</h3></div><span class="muted" id="videoPromptSummary">必填</span></div>
+              <label class="field prompt-field" data-video-prompt="single"><span>视频 Prompt</span><textarea id="videoPrompt" rows="10" maxlength="20000" placeholder="例如：雨夜城市街道，车辆灯光倒映在路面，电影感镜头缓慢推进……"></textarea><small><span id="videoPromptCount">0</span> / 20,000</small></label>
+              <div data-video-prompt="batch" class="hidden">
+                <label class="field"><span>批量 Prompt（每行一条）</span><textarea id="videoPrompts" rows="12" placeholder="每行一条视频 Prompt，自动去空和去重……"></textarea></label>
+                <label class="compact-upload">
+                  <input id="videoPromptFile" type="file" accept=".txt,.csv,.xlsx,.jsonl" hidden>
+                  <span>⇧</span><div><strong>导入 Prompt 文件</strong><small>TXT / CSV / XLSX / JSONL</small></div>
+                </label>
+              </div>
             </div>
 
             <div class="video-settings">
-              <div class="panel-head"><div><span class="step">02</span><h3>设置视频</h3></div></div>
-              <label class="field"><span>任务名称</span><input id="videoTitle" type="text" maxlength="80" placeholder="例如：新品发布短片"></label>
+              <div class="panel-head"><div><span class="step warm">02</span><h3>设置视频</h3></div></div>
+              <label class="field"><span>任务名称</span><input id="videoTitle" type="text" maxlength="80" placeholder="可选，例如：新品发布短片"></label>
               <label class="field"><span>模型</span><select id="videoModel"></select></label>
               <div class="field-row two">
                 <label class="field"><span>时长</span><select id="videoSeconds"></select></label>
