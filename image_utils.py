@@ -4,13 +4,10 @@ import uuid
 import json
 import hashlib
 import logging
-import base64
-import mimetypes
 import requests
 
 logger = logging.getLogger(__name__)
 
-SUPPORTED_EXTENSIONS = ('.jpg', '.jpeg', '.png', '.bmp', '.gif', '.webp')
 PROMPT_FILE_EXTS = ('.txt', '.csv', '.xlsx', '.jsonl')
 
 
@@ -48,16 +45,6 @@ def download_image(url: str, dest_dir: str, filename: str | None = None,
 
 def is_url(text: str) -> bool:
     return text.startswith(("http://", "https://"))
-
-
-def image_to_data_uri(file_path: str) -> str:
-    """将受控的本地参考图编码为供应商支持的 data URI。"""
-    mime_type = mimetypes.guess_type(file_path)[0] or "image/png"
-    if not mime_type.startswith("image/"):
-        raise ValueError("参考文件不是图片")
-    with open(file_path, "rb") as source:
-        encoded = base64.b64encode(source.read()).decode("ascii")
-    return f"data:{mime_type};base64,{encoded}"
 
 
 def prompt_hash(prompt: str) -> str:

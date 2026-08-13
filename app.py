@@ -22,17 +22,17 @@ import uvicorn
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from batch_manager import BatchManager
 from batch_store import BatchStore
 from config import (
     APP_ACCESS_TOKEN, APP_HOST, APP_PORT, BATCH_GENERATION_CONCURRENCY,
     DEFAULT_OUTPUT_DIR, DEFAULT_VIDEO_OUTPUT_DIR, MAX_ACTIVE_BATCHES,
-    MAX_IMAGES_PER_BATCH, MAX_REFERENCE_IMAGE_BYTES, MAX_VIDEOS_PER_BATCH,
-    MODEL_SIZES, TASK_DB_FILE, UPLOAD_DIR, VIDEO_GENERATION_CONCURRENCY,
+    MAX_IMAGES_PER_BATCH, MAX_VIDEOS_PER_BATCH, MODEL_SIZES, TASK_DB_FILE,
+    UPLOAD_DIR, VIDEO_GENERATION_CONCURRENCY,
 )
-from image_utils import PROMPT_FILE_EXTS, SUPPORTED_EXTENSIONS, parse_prompt_file
+from image_utils import PROMPT_FILE_EXTS, parse_prompt_file
 from video_models import build_video_payload, public_video_models
 
 logging.basicConfig(
@@ -63,7 +63,7 @@ async def lifespan(_app: FastAPI):
     manager.shutdown()
 
 
-app = FastAPI(title="LgyPainter", version="4.0.0", lifespan=lifespan)
+app = FastAPI(title="LgyPainter", version="5.0.0", lifespan=lifespan)
 app.mount("/assets", StaticFiles(directory=STATIC_DIR), name="assets")
 app.mount("/generated", StaticFiles(directory=OUTPUT_ROOT), name="generated")
 app.mount("/generated-videos", StaticFiles(directory=VIDEO_OUTPUT_ROOT), name="generated-videos")
@@ -75,15 +75,15 @@ def require_access(x_access_token: str = Header(default="")) -> None:
 
 
 class BatchCreate(BaseModel):
-    kind: Literal["quick", "prompt_batch", "reference_batch"] = "quick"
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["quick", "prompt_batch"] = "quick"
     title: str = Field(default="", max_length=80)
     model: str
     size: str
     prompt: str = Field(default="", max_length=20000)
     prompts: list[str] = Field(default_factory=list, max_length=1000)
     count_per_prompt: int = Field(default=1, ge=1, le=1000)
-    reference_urls: list[str] = Field(default_factory=list, max_length=20)
-    reference_tokens: list[str] = Field(default_factory=list, max_length=50)
 
     @model_validator(mode="after")
     def validate_model_and_content(self):
@@ -99,6 +99,8 @@ class BatchCreate(BaseModel):
 
 
 class VideoBatchCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     title: str = Field(default="", max_length=80)
     model: str
     prompt: str = Field(default="", max_length=20000)
@@ -107,11 +109,6 @@ class VideoBatchCreate(BaseModel):
     seconds: int = Field(ge=1, le=60)
     size: str = ""
     resolution: str = ""
-    reference_urls: list[str] = Field(default_factory=list, max_length=14)
-    reference_tokens: list[str] = Field(default_factory=list, max_length=14)
-    reference_mode: str = ""
-    reference_videos: list[str] = Field(default_factory=list, max_length=3)
-    reference_audios: list[str] = Field(default_factory=list, max_length=3)
     generate_audio: bool | None = None
 
     @model_validator(mode="after")
@@ -121,39 +118,18 @@ class VideoBatchCreate(BaseModel):
         return self
 
 
-def _resolve_reference_tokens(tokens: list[str]) -> list[str]:
-    paths: list[str] = []
-    for token in tokens:
-        safe_name = Path(token).name
-        path = (UPLOAD_ROOT / safe_name).resolve()
-        if path.parent != UPLOAD_ROOT.resolve() or not path.is_file():
-            raise HTTPException(status_code=400, detail=f"无效的参考图令牌: {token}")
-        paths.append(str(path))
-    return paths
-
-
 def _build_items(payload: BatchCreate) -> list[dict]:
-    references = [url.strip() for url in payload.reference_urls if url.strip()]
-    references.extend(_resolve_reference_tokens(payload.reference_tokens))
     items: list[dict] = []
     if payload.kind == "prompt_batch":
         prompts = list(dict.fromkeys(prompt.strip() for prompt in payload.prompts if prompt.strip()))
         for prompt in prompts:
             items.extend(
-                {"prompt": prompt, "references": references}
-                for _ in range(payload.count_per_prompt)
-            )
-    elif payload.kind == "reference_batch":
-        if not references:
-            raise HTTPException(status_code=400, detail="参考图批次至少需要一张图片或 URL")
-        for reference in references:
-            items.extend(
-                {"prompt": payload.prompt.strip(), "references": [reference]}
+                {"prompt": prompt}
                 for _ in range(payload.count_per_prompt)
             )
     else:
         items = [
-            {"prompt": payload.prompt.strip(), "references": references}
+            {"prompt": payload.prompt.strip()}
             for _ in range(payload.count_per_prompt)
         ]
 
@@ -168,8 +144,6 @@ def _build_items(payload: BatchCreate) -> list[dict]:
 
 
 def _build_video_items(payload: VideoBatchCreate) -> tuple[list[dict], dict]:
-    references = [url.strip() for url in payload.reference_urls if url.strip()]
-    references.extend(_resolve_reference_tokens(payload.reference_tokens))
     prompts = list(dict.fromkeys(
         value.strip() for value in payload.prompts if value.strip()))
     if not prompts:
@@ -177,23 +151,16 @@ def _build_video_items(payload: VideoBatchCreate) -> tuple[list[dict], dict]:
     options = {
         "seconds": payload.seconds,
         "resolution": payload.resolution.strip(),
-        "reference_mode": payload.reference_mode.strip(),
-        "reference_videos": [value.strip() for value in payload.reference_videos if value.strip()],
-        "reference_audios": [value.strip() for value in payload.reference_audios if value.strip()],
         "generate_audio": payload.generate_audio,
     }
-    # 使用原始路径只做数量和参数校验；实际提交前调度器会转换为 data URI。
     validated = build_video_payload(
         model=payload.model, prompt=prompts[0], seconds=payload.seconds,
-        size=payload.size, resolution=payload.resolution, images=references,
-        reference_mode=payload.reference_mode,
-        reference_videos=options["reference_videos"],
-        reference_audios=options["reference_audios"],
+        size=payload.size, resolution=payload.resolution,
         generate_audio=payload.generate_audio,
     )
     options["size"] = validated["size"]
     items = [
-        {"prompt": prompt, "references": references, "options": options}
+        {"prompt": prompt, "options": options}
         for prompt in prompts for _ in range(payload.count_per_prompt)
     ]
     if len(items) > MAX_VIDEOS_PER_BATCH:
@@ -213,18 +180,17 @@ def index():
 def get_config():
     return {
         "app_name": "LgyPainter",
-        "version": "4.0.0",
+        "version": "5.0.0",
         "models": MODEL_SIZES,
         "video_models": public_video_models(),
         "auth_required": bool(APP_ACCESS_TOKEN),
-        "features": {"local_reference_upload": True, "video_generation": True},
+        "features": {"video_generation": True, "prompt_file_upload": True},
         "limits": {
             "max_active_batches": MAX_ACTIVE_BATCHES,
             "generation_concurrency_per_batch": BATCH_GENERATION_CONCURRENCY,
             "max_images_per_batch": MAX_IMAGES_PER_BATCH,
             "video_concurrency_per_batch": VIDEO_GENERATION_CONCURRENCY,
             "max_videos_per_batch": MAX_VIDEOS_PER_BATCH,
-            "max_reference_image_bytes": MAX_REFERENCE_IMAGE_BYTES,
         },
     }
 
@@ -237,28 +203,6 @@ def get_status():
 @app.post("/api/session/verify", dependencies=[Depends(require_access)])
 def verify_session():
     return {"ok": True}
-
-
-@app.post("/api/uploads/references", dependencies=[Depends(require_access)])
-async def upload_references(files: list[UploadFile] = File(...)):
-    if len(files) > 50:
-        raise HTTPException(status_code=400, detail="一次最多上传 50 张参考图")
-    uploaded = []
-    for upload in files:
-        suffix = Path(upload.filename or "").suffix.lower()
-        if suffix not in SUPPORTED_EXTENSIONS:
-            raise HTTPException(status_code=400, detail=f"不支持的图片格式: {suffix}")
-        token = f"{uuid.uuid4().hex}{suffix}"
-        destination = UPLOAD_ROOT / token
-        content = await upload.read(MAX_REFERENCE_IMAGE_BYTES + 1)
-        if len(content) > MAX_REFERENCE_IMAGE_BYTES:
-            raise HTTPException(
-                status_code=413,
-                detail=f"参考图 {upload.filename} 超过单文件大小限制",
-            )
-        destination.write_bytes(content)
-        uploaded.append({"token": token, "name": upload.filename})
-    return {"files": uploaded}
 
 
 @app.post("/api/uploads/prompts", dependencies=[Depends(require_access)])
@@ -282,7 +226,6 @@ def create_batch(payload: BatchCreate):
     title = payload.title.strip() or {
         "quick": "快速生成",
         "prompt_batch": "批量 Prompt",
-        "reference_batch": "参考图批次",
     }[payload.kind]
     batch_id = f"pending_{uuid.uuid4().hex[:8]}"
     output_dir = str(OUTPUT_ROOT / batch_id)
@@ -344,8 +287,17 @@ def cancel_batch(batch_id: str):
 
 @app.post("/api/batches/{batch_id}/retry", dependencies=[Depends(require_access)])
 def retry_batch(batch_id: str):
-    if not store.get_batch(batch_id):
+    batch = store.get_batch(batch_id, include_items=True)
+    if not batch:
         raise HTTPException(status_code=404, detail="批次不存在")
+    legacy_fields = ("reference_mode", "reference_videos", "reference_audios")
+    if any(item.get("references") for item in batch.get("items", [])) or any(
+        (batch.get("request") or {}).get(field) for field in legacy_fields
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="当前版本已取消参考素材，请使用纯文本 Prompt 创建新任务",
+        )
     count = store.retry_failed(batch_id)
     if not count:
         raise HTTPException(status_code=409, detail="没有可重试的失败或取消任务")

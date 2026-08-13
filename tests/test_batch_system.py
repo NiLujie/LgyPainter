@@ -88,7 +88,7 @@ class BatchConcurrencyTests(unittest.TestCase):
             peak = 0
             lock = threading.Lock()
 
-            def fake_generate(_model, _prompt, _size, _refs, _save_dir,
+            def fake_generate(_model, _prompt, _size, _save_dir,
                               on_submitted=None, **_kwargs):
                 nonlocal active, peak
                 with lock:
@@ -118,6 +118,66 @@ class BatchConcurrencyTests(unittest.TestCase):
             self.assertEqual(store.get_batch(batch_id)["status"], "completed")
             self.assertLessEqual(peak, 5)
             self.assertEqual(peak, 5)
+
+    def test_legacy_reference_task_fails_without_submission(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = BatchStore(os.path.join(tmp, "legacy.sqlite3"))
+            batch_id = store.create_batch(
+                "quick", "legacy", "model", "size", tmp,
+                [{"prompt": "old task", "references": ["old-reference.png"]}],
+            )
+            manager = BatchManager(store)
+            with patch.object(batch_manager, "key_pool", KeyPool(["key-1"])), \
+                 patch.object(batch_manager, "generate_and_wait") as generate:
+                manager.submit(batch_id)
+                deadline = time.time() + 5
+                while time.time() < deadline:
+                    if store.get_batch(batch_id)["status"] in {"failed", "partial"}:
+                        break
+                    time.sleep(0.02)
+                else:
+                    self.fail("legacy batch did not finish")
+
+            manager.shutdown()
+            generate.assert_not_called()
+            item = store.list_items(batch_id)[0]
+            self.assertEqual(item["status"], "failed")
+            self.assertIn("取消参考素材", item["error"])
+
+    def test_submitted_legacy_video_can_finish_without_resubmission(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = BatchStore(os.path.join(tmp, "legacy-video.sqlite3"))
+            batch_id = store.create_batch(
+                "video", "legacy video", "sora-2", "16:9", tmp,
+                [{
+                    "prompt": "old submitted video",
+                    "references": ["old-reference.png"],
+                    "options": {"seconds": 4},
+                }],
+                media_type="video", request={"seconds": 4},
+            )
+            item = store.list_items(batch_id)[0]
+            store.bind_provider_task(item["id"], "provider-video", "key-bound")
+            manager = BatchManager(store)
+
+            with patch.object(batch_manager, "resume_video_and_wait",
+                              return_value=("provider-video", ["remote.mp4"], "ok")) as resume, \
+                 patch.object(batch_manager, "generate_video_and_wait") as submit, \
+                 patch.object(BatchManager, "_materialize_results",
+                              return_value=["result.mp4"]):
+                manager.submit(batch_id)
+                deadline = time.time() + 5
+                while time.time() < deadline:
+                    if store.get_batch(batch_id)["status"] in {"completed", "failed", "partial"}:
+                        break
+                    time.sleep(0.02)
+                else:
+                    self.fail("legacy video batch did not finish")
+
+            manager.shutdown()
+            resume.assert_called_once()
+            submit.assert_not_called()
+            self.assertEqual(store.get_batch(batch_id)["status"], "completed")
 
     def test_video_batch_uses_two_generation_workers(self):
         with tempfile.TemporaryDirectory() as tmp:

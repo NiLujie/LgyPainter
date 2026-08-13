@@ -54,8 +54,6 @@ DEFAULT_OUTPUT_DIR = "generated_images"
 DEFAULT_VIDEO_OUTPUT_DIR = "generated_videos"
 TASK_DB_FILE = os.getenv("TASK_DB_FILE", "task_registry.sqlite3")
 UPLOAD_DIR = os.getenv("UPLOAD_DIR", "runtime_uploads")
-MAX_REFERENCE_IMAGE_BYTES = max(
-    1, int(os.getenv("MAX_REFERENCE_IMAGE_BYTES", str(10 * 1024 * 1024))))
 
 # ---- 轮询设置 ----
 POLL_MAX_RETRIES = 120

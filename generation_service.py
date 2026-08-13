@@ -40,8 +40,7 @@ def _should_retry_submit(error: Exception) -> bool:
     return status in (401, 402, 403, 429)
 
 
-def _submit_from_pool(model: str, prompt: str, size: str,
-                      ref_urls: list[str] | None = None):
+def _submit_from_pool(model: str, prompt: str, size: str):
     """从池中选择 Key 并提交；Key 被明确拒绝时尝试池中其他 Key。"""
     if not len(key_pool):
         raise KeyPoolError("服务端未配置 API Key 池")
@@ -51,7 +50,7 @@ def _submit_from_pool(model: str, prompt: str, size: str,
     for attempt in range(max_attempts):
         lease = key_pool.acquire(timeout=KEY_ACQUIRE_TIMEOUT_SECONDS)
         try:
-            task_id = submit_task(lease.secret, model, prompt, size, ref_urls)
+            task_id = submit_task(lease.secret, model, prompt, size)
         except Exception as exc:
             lease.release(success=False, error=exc)
             last_error = exc
@@ -71,41 +70,38 @@ def _submit_from_pool(model: str, prompt: str, size: str,
     raise last_error or KeyPoolError("没有可用的 API Key")
 
 
-def _submit_external(api_key: str, model: str, prompt: str, size: str,
-                     ref_urls: list[str] | None = None) -> tuple[str, None]:
-    task_id = submit_task(api_key, model, prompt, size, ref_urls)
+def _submit_external(api_key: str, model: str, prompt: str,
+                     size: str) -> tuple[str, None]:
+    task_id = submit_task(api_key, model, prompt, size)
     task_store.bind(task_id, _external_key_id(api_key))
     return task_id, None
 
 
-def _submit(model: str, prompt: str, size: str,
-            ref_urls: list[str] | None = None, fallback_api_key: str = ""):
+def _submit(model: str, prompt: str, size: str, fallback_api_key: str = ""):
     # 只要池中有 Key，就禁止前端传入的 Key 绕过池。
     if len(key_pool):
-        return _submit_from_pool(model, prompt, size, ref_urls)
+        return _submit_from_pool(model, prompt, size)
     if fallback_api_key and fallback_api_key.strip():
-        return _submit_external(fallback_api_key.strip(), model, prompt, size, ref_urls)
+        return _submit_external(fallback_api_key.strip(), model, prompt, size)
     raise KeyPoolError("未配置 API Key：请设置 LINGGANYA_API_KEYS")
 
 
 def submit_managed_task(model: str, prompt: str, size: str,
-                        ref_urls: list[str] | None = None,
                         fallback_api_key: str = "") -> str:
     """仅提交任务，并持久化任务与 Key 的绑定。"""
-    task_id, lease = _submit(model, prompt, size, ref_urls, fallback_api_key)
+    task_id, lease = _submit(model, prompt, size, fallback_api_key)
     if lease:
         lease.release(success=True)
     return task_id
 
 
 def generate_and_wait(model: str, prompt: str, size: str,
-                      ref_urls: list[str] | None = None,
                       save_dir: str = "generated_images",
                       fallback_api_key: str = "",
                       on_submitted: Callable[[str, str], None] | None = None,
                       ) -> tuple[str, list[str], str]:
     """提交并等待任务完成；整个任务生命周期固定使用同一个 Key。"""
-    task_id, lease = _submit(model, prompt, size, ref_urls, fallback_api_key)
+    task_id, lease = _submit(model, prompt, size, fallback_api_key)
     api_key = lease.secret if lease else fallback_api_key.strip()
     key_id = lease.key_id if lease else _external_key_id(api_key)
     try:

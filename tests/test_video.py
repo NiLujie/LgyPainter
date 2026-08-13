@@ -14,31 +14,29 @@ class VideoModelTests(unittest.TestCase):
     def test_seedance_payload_places_resolution_at_top_level(self):
         payload = build_video_payload(
             model="sd-2.0-special", prompt="slow camera push", seconds=7,
-            resolution="1080p", size="9:16", images=["data:image/png;base64,abc"],
-            reference_mode="media",
-            reference_videos=["https://example.com/reference.mp4"],
-            reference_audios=["https://example.com/reference.mp3"],
-            generate_audio=True,
+            resolution="1080p", size="9:16", generate_audio=True,
         )
         self.assertEqual(payload["resolution"], "1080p")
         self.assertNotIn("resolution", payload["extra"])
         self.assertTrue(payload["extra"]["generate_audio"])
+        self.assertNotIn("images", payload)
 
-    def test_seedance_rejects_more_than_twelve_total_references(self):
-        with self.assertRaisesRegex(ValueError, "合计最多 12"):
+    def test_seedance_duration_starts_at_five_seconds(self):
+        with self.assertRaisesRegex(ValueError, "5–15"):
             build_video_payload(
-                model="sd-fast-special", prompt="test", seconds=4,
-                resolution="720p", images=[f"image-{i}" for i in range(8)],
-                reference_videos=[f"https://example.com/{i}.mp4" for i in range(3)],
-                reference_audios=[f"https://example.com/{i}.mp3" for i in range(2)],
+                model="sd-2.0-special", prompt="test", seconds=4,
+                resolution="720p", size="16:9",
             )
 
-    def test_grok_preview_requires_exactly_one_image(self):
-        with self.assertRaisesRegex(ValueError, "至少需要 1"):
-            build_video_payload(
-                model="grok-imagine-video-1.5-preview", prompt="test",
-                seconds=10, size="1280x720",
-            )
+    def test_image_dependent_models_are_not_available(self):
+        for model in (
+            "veo_3_1_fast_fl_hd",
+            "grok-imagine-video-1.5-preview",
+            "grok-video-1.5-special",
+        ):
+            with self.assertRaisesRegex(ValueError, "不支持"):
+                build_video_payload(
+                    model=model, prompt="test", seconds=10, size="16:9")
 
     def test_standard_model_rejects_seedance_options(self):
         with self.assertRaisesRegex(ValueError, "Seedance"):
@@ -46,14 +44,6 @@ class VideoModelTests(unittest.TestCase):
                 model="sora-2", prompt="test", seconds=4, size="16:9",
                 generate_audio=True,
             )
-
-    def test_seedance_reference_media_requires_https(self):
-        with self.assertRaisesRegex(ValueError, "HTTPS URL"):
-            build_video_payload(
-                model="sd-2.0-special", prompt="test", seconds=4,
-                resolution="720p", reference_videos=["http://example.com/video.mp4"],
-            )
-
 
 class VideoClientTests(unittest.TestCase):
     def test_submit_reads_task_id(self):

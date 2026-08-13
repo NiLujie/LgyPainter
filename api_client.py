@@ -34,8 +34,7 @@ def _retry_after_seconds(resp) -> int | None:
 # ---------------------------------------------------------------------------
 # 提交任务
 # ---------------------------------------------------------------------------
-def submit_task(api_key: str, model: str, prompt: str, size: str,
-                ref_urls: list[str] | None = None) -> str:
+def submit_task(api_key: str, model: str, prompt: str, size: str) -> str:
     """提交生成任务，返回 task_id。"""
     headers = {
         'Authorization': f'Bearer {api_key}',
@@ -48,9 +47,6 @@ def submit_task(api_key: str, model: str, prompt: str, size: str,
         "response_format": "url",
         "n": 1
     }
-    if ref_urls:
-        payload["image"] = ref_urls
-
     try:
         resp = requests.post(
             f"{LINGGANYA_BASE_URL}/generations?async=true",
@@ -240,10 +236,9 @@ def query_task(api_key: str, task_id: str) -> tuple[list[str] | None, str]:
 # 提交 + 自动轮询（便捷函数）
 # ---------------------------------------------------------------------------
 def submit_and_poll(api_key: str, model: str, prompt: str, size: str,
-                    ref_urls: list[str] | None = None,
                     save_dir: str = "generated_images") -> tuple[str, list[str], str]:
     """提交任务并自动轮询直到完成。返回 (task_id, 图片列表, 状态信息)。"""
-    task_id = submit_task(api_key, model, prompt, size, ref_urls)
+    task_id = submit_task(api_key, model, prompt, size)
     try:
         poll_task(api_key, task_id)
     except APIError as e:

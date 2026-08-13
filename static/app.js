@@ -4,12 +4,7 @@ const state = {
   batches: [],
   taskFilter: "",
   mediaFilter: "",
-  referenceFiles: [],
-  referenceTokens: [],
-  referenceBatchFiles: [],
-  batchMode: "prompt",
   videoMode: "single",
-  videoReferenceFiles: [],
   token: localStorage.getItem("lgypainter_access_token") || "",
   poller: null,
 };
@@ -100,18 +95,12 @@ function updateVideoModelFields() {
   $("#videoResolutionField").classList.toggle("hidden", !resolutions.length);
   $("#videoResolution").innerHTML = resolutions.map(value => `<option value="${value}">${value}</option>`).join("");
   const seedance = capability.family === "seedance2";
-  $("#seedanceOptions").classList.toggle("hidden", !seedance);
-  if (state.videoReferenceFiles.length > capability.max_images) {
-    state.videoReferenceFiles = state.videoReferenceFiles.slice(0, capability.max_images);
-    renderVideoFiles();
-  }
-  $("#videoImageHint").textContent = capability.max_images
-    ? `该模型最多 ${capability.max_images} 张参考图，单图最大 10 MB`
-    : "该模型不接收参考图";
+  $("#videoAudioField").classList.toggle("hidden", !seedance);
+  if (!seedance) $("#videoGenerateAudio").checked = false;
   const secondsText = Array.isArray(capability.seconds)
     ? capability.seconds.join(" / ")
     : `${capability.seconds.min}–${capability.seconds.max}`;
-  $("#videoCapabilityText").innerHTML = `<span>${escapeHtml(capability.label)}</span><p>${secondsText} 秒 · 最多 ${capability.max_images} 张参考图${seedance ? " · 支持参考视频/音频" : ""}</p>`;
+  $("#videoCapabilityText").innerHTML = `<span>${escapeHtml(capability.label)}</span><p>${secondsText} 秒 · ${escapeHtml(capability.sizes.join(" / "))}${seedance ? " · 可生成音频" : ""}</p>`;
   updateVideoEstimate();
 }
 
@@ -129,7 +118,6 @@ async function loadConfig() {
   $("#versionText").textContent = `v${state.config.version}`;
   fillModels($("#quickModel"), $("#quickSize"));
   fillModels($("#batchModel"), $("#batchSize"));
-  fillModels($("#referenceBatchModel"), $("#referenceBatchSize"));
   fillVideoModels();
   if (state.config.auth_required) {
     try { await api("/api/session/verify", {method:"POST"}); }
@@ -232,10 +220,6 @@ function itemCard(item, mediaType = "image") {
   return `<article class="item-card">${media}<div class="item-info"><p>${escapeHtml(item.prompt)}</p><small>#${item.position} · ${statusLabel(item.status)}${item.key_id ? ` · ${escapeHtml(item.key_id)}` : ""}</small></div></article>`;
 }
 
-function splitUrlLines(value) {
-  return [...new Set(value.split(/[\n,]/).map(item => item.trim()).filter(Boolean))];
-}
-
 function videoPrompts() {
   if (state.videoMode === "single") return [$("#videoPrompt").value.trim()].filter(Boolean);
   return [...new Set($("#videoPrompts").value.split("\n").map(value => value.trim()).filter(Boolean))];
@@ -254,19 +238,12 @@ function setVideoMode(mode) {
   updateVideoEstimate();
 }
 
-function renderVideoFiles() {
-  $("#videoFileChips").innerHTML = state.videoReferenceFiles.map(file => `<span class="file-chip">${escapeHtml(file.name)}</span>`).join("");
-}
-
 async function submitVideo(event) {
   event.preventDefault();
   const button = event.currentTarget.querySelector("button[type=submit]");
   setButtonLoading(button, true, "正在创建视频任务…");
   try {
     const capability = state.config.video_models[$("#videoModel").value];
-    const imageUrls = splitUrlLines($("#videoReferenceUrls").value);
-    if (imageUrls.length + state.videoReferenceFiles.length > capability.max_images) throw new Error(`该模型最多支持 ${capability.max_images} 张参考图`);
-    const tokens = await uploadReferenceFiles(state.videoReferenceFiles);
     const prompts = videoPrompts();
     const payload = {
       title:$("#videoTitle").value.trim(), model:$("#videoModel").value,
@@ -274,17 +251,13 @@ async function submitVideo(event) {
       prompts:state.videoMode === "batch" ? prompts : [],
       count_per_prompt:Number($("#videoCount").value), seconds:Number($("#videoSeconds").value),
       size:$("#videoSize").value, resolution:$("#videoResolution").value || "",
-      reference_urls:imageUrls, reference_tokens:tokens,
     };
     if (capability.family === "seedance2") {
-      payload.reference_mode = $("#videoReferenceMode").value;
-      payload.reference_videos = splitUrlLines($("#videoReferenceVideos").value);
-      payload.reference_audios = splitUrlLines($("#videoReferenceAudios").value);
       payload.generate_audio = $("#videoGenerateAudio").checked;
     }
     const batch = await api("/api/video-batches", {method:"POST", body:JSON.stringify(payload)});
     toast(`视频任务已创建：${batch.total} 个`, "success");
-    state.videoReferenceFiles = []; renderVideoFiles(); await loadBatches(); switchView("tasks"); openBatch(batch.id);
+    await loadBatches(); switchView("tasks"); openBatch(batch.id);
   } catch (error) { toast(error.message, "error"); }
   finally { setButtonLoading(button, false); }
 }
@@ -299,28 +272,18 @@ async function batchAction(batchId, action) {
 
 function closeDrawer() { $("#taskDrawer").classList.remove("open"); $("#drawerBackdrop").classList.remove("open"); $("#taskDrawer").setAttribute("aria-hidden", "true"); }
 
-async function uploadReferenceFiles(files) {
-  if (!files.length) return [];
-  const form = new FormData(); files.forEach(file => form.append("files", file));
-  const result = await api("/api/uploads/references", {method:"POST", body:form});
-  return result.files.map(file => file.token);
-}
-
 async function submitQuick(event) {
   event.preventDefault();
   const button = event.currentTarget.querySelector("button[type=submit]");
   setButtonLoading(button, true, "正在创建任务…");
   try {
-    const tokens = await uploadReferenceFiles(state.referenceFiles);
     const payload = {
       kind:"quick", model:$("#quickModel").value, size:$("#quickSize").value,
       prompt:$("#quickPrompt").value.trim(), count_per_prompt:Number($("#quickCount").value),
-      reference_urls:$("#quickReferenceUrls").value.split(",").map(v=>v.trim()).filter(Boolean),
-      reference_tokens:tokens,
     };
     const batch = await api("/api/batches", {method:"POST", body:JSON.stringify(payload)});
     toast(`任务已创建：${batch.total} 张`, "success");
-    state.referenceFiles = []; renderFileChips(); await loadBatches(); openBatch(batch.id);
+    await loadBatches(); openBatch(batch.id);
   } catch (error) { toast(error.message, "error"); }
   finally { setButtonLoading(button, false); }
 }
@@ -342,41 +305,10 @@ async function submitPromptBatch(event) {
   finally { setButtonLoading(button, false); }
 }
 
-function referenceUrls() {
-  return [...new Set($("#referenceBatchUrls").value.split(/[\n,]/).map(value => value.trim()).filter(Boolean))];
-}
-
-function updateReferenceEstimate() {
-  const totalReferences = state.referenceBatchFiles.length + referenceUrls().length;
-  $("#referenceImageCount").textContent = `${totalReferences} 张`;
-  if (state.batchMode === "reference") $("#batchEstimate").textContent = totalReferences * Number($("#referenceBatchCount").value || 0);
-}
-
-async function submitReferenceBatch(event) {
-  event.preventDefault(); const button = event.currentTarget.querySelector("button[type=submit]"); setButtonLoading(button, true, "正在上传并创建…");
-  try {
-    const tokens = await uploadReferenceFiles(state.referenceBatchFiles);
-    const payload = {kind:"reference_batch", title:$("#referenceBatchTitle").value.trim(), model:$("#referenceBatchModel").value, size:$("#referenceBatchSize").value, prompt:$("#referenceBatchPrompt").value.trim(), count_per_prompt:Number($("#referenceBatchCount").value), reference_urls:referenceUrls(), reference_tokens:tokens};
-    const batch = await api("/api/batches", {method:"POST", body:JSON.stringify(payload)});
-    toast(`参考图批次已创建：${batch.total} 张`, "success"); state.referenceBatchFiles=[]; renderReferenceBatchFiles(); await loadBatches(); switchView("tasks"); openBatch(batch.id);
-  } catch (error) { toast(error.message, "error"); }
-  finally { setButtonLoading(button, false); }
-}
-
 async function importPromptFile(file) {
   const form = new FormData(); form.append("file", file);
   try { const result = await api("/api/uploads/prompts", {method:"POST", body:form}); $("#batchPrompts").value = result.prompts.join("\n"); updateBatchEstimate(); toast(`已导入 ${result.count} 条 Prompt`, "success"); }
   catch (error) { toast(error.message, "error"); }
-}
-
-function renderFileChips() { $("#quickFileChips").innerHTML = state.referenceFiles.map(file => `<span class="file-chip">${escapeHtml(file.name)}</span>`).join(""); }
-function renderReferenceBatchFiles() { $("#referenceBatchFileChips").innerHTML = state.referenceBatchFiles.map(file => `<span class="file-chip">${escapeHtml(file.name)}</span>`).join(""); updateReferenceEstimate(); }
-
-function setBatchMode(mode) {
-  state.batchMode = mode;
-  $$('[data-batch-mode]').forEach(button => button.classList.toggle("active", button.dataset.batchMode === mode));
-  $$('[data-batch-panel]').forEach(panel => panel.classList.toggle("hidden", panel.dataset.batchPanel !== mode));
-  if (mode === "prompt") updateBatchEstimate(); else updateReferenceEstimate();
 }
 
 function bindEvents() {
@@ -390,27 +322,9 @@ function bindEvents() {
   $$('[data-video-mode]').forEach(button => button.addEventListener("click", () => setVideoMode(button.dataset.videoMode)));
   $("#videoPrompt").addEventListener("input", event => { $("#videoPromptCount").textContent = event.target.value.length; updateVideoEstimate(); });
   $("#videoPrompts").addEventListener("input", updateVideoEstimate); $("#videoCount").addEventListener("input", updateVideoEstimate);
-  $("#referenceBatchForm").addEventListener("submit", submitReferenceBatch);
-  $$('[data-batch-mode]').forEach(button => button.addEventListener("click", () => setBatchMode(button.dataset.batchMode)));
   $("#quickPrompt").addEventListener("input", event => $("#quickPromptCount").textContent = event.target.value.length);
   $("#batchPrompts").addEventListener("input", updateBatchEstimate); $("#batchCount").addEventListener("input", updateBatchEstimate);
   $("#promptFile").addEventListener("change", event => event.target.files[0] && importPromptFile(event.target.files[0]));
-  $("#referenceBatchUrls").addEventListener("input", updateReferenceEstimate); $("#referenceBatchCount").addEventListener("input", updateReferenceEstimate);
-  $("#quickReferenceFiles").addEventListener("change", event => { state.referenceFiles = [...event.target.files].slice(0,20); renderFileChips(); });
-  const zone = $("#quickUploadZone");
-  ["dragenter","dragover"].forEach(name => zone.addEventListener(name, event => {event.preventDefault(); zone.classList.add("dragover");}));
-  ["dragleave","drop"].forEach(name => zone.addEventListener(name, event => {event.preventDefault(); zone.classList.remove("dragover");}));
-  zone.addEventListener("drop", event => { state.referenceFiles = [...event.dataTransfer.files].filter(file=>file.type.startsWith("image/")).slice(0,20); renderFileChips(); });
-  $("#referenceBatchFiles").addEventListener("change", event => { state.referenceBatchFiles=[...event.target.files].slice(0,50); renderReferenceBatchFiles(); });
-  const referenceZone = $("#referenceBatchUploadZone");
-  ["dragenter","dragover"].forEach(name => referenceZone.addEventListener(name, event => {event.preventDefault(); referenceZone.classList.add("dragover");}));
-  ["dragleave","drop"].forEach(name => referenceZone.addEventListener(name, event => {event.preventDefault(); referenceZone.classList.remove("dragover");}));
-  referenceZone.addEventListener("drop", event => { state.referenceBatchFiles=[...event.dataTransfer.files].filter(file=>file.type.startsWith("image/")).slice(0,50); renderReferenceBatchFiles(); });
-  $("#videoReferenceFiles").addEventListener("change", event => { const max=state.config.video_models[$("#videoModel").value].max_images; state.videoReferenceFiles=[...event.target.files].slice(0,max); renderVideoFiles(); });
-  const videoZone = $("#videoUploadZone");
-  ["dragenter","dragover"].forEach(name => videoZone.addEventListener(name, event => {event.preventDefault(); videoZone.classList.add("dragover");}));
-  ["dragleave","drop"].forEach(name => videoZone.addEventListener(name, event => {event.preventDefault(); videoZone.classList.remove("dragover");}));
-  videoZone.addEventListener("drop", event => { const max=state.config.video_models[$("#videoModel").value].max_images; state.videoReferenceFiles=[...event.dataTransfer.files].filter(file=>file.type.startsWith("image/")).slice(0,max); renderVideoFiles(); });
   $("#drawerClose").addEventListener("click", closeDrawer); $("#drawerBackdrop").addEventListener("click", closeDrawer);
   $("#taskFilters").addEventListener("click", event => { const button=event.target.closest(".filter"); if(!button)return; $$(".filter", $("#taskFilters")).forEach(item=>item.classList.remove("active")); button.classList.add("active"); state.taskFilter=button.dataset.status; loadBatches(); });
   $("#mediaFilters").addEventListener("click", event => { const button=event.target.closest(".filter"); if(!button)return; $$(".filter", $("#mediaFilters")).forEach(item=>item.classList.remove("active")); button.classList.add("active"); state.mediaFilter=button.dataset.media; loadBatches(); });

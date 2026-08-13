@@ -10,41 +10,16 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from batch_store import BatchStore
 from config import (
     BATCH_GENERATION_CONCURRENCY, DEFAULT_OUTPUT_DIR, DEFAULT_VIDEO_OUTPUT_DIR,
-    MAX_ACTIVE_BATCHES, TASK_DB_FILE, UPLOAD_DIR, VIDEO_GENERATION_CONCURRENCY,
+    MAX_ACTIVE_BATCHES, TASK_DB_FILE, VIDEO_GENERATION_CONCURRENCY,
 )
 from generation_service import (
     download_managed_image, generate_and_wait, generate_video_and_wait, key_pool,
     pool_summary, resume_video_and_wait,
 )
-from image_utils import image_to_data_uri, is_url
+from image_utils import is_url
 from video_models import build_video_payload
 
 logger = logging.getLogger(__name__)
-
-
-class ReferenceResolver:
-    def __init__(self):
-        self._cache: dict[str, str] = {}
-        self._lock = threading.Lock()
-
-    def resolve(self, sources: list[str]) -> list[str]:
-        resolved: list[str] = []
-        for source in sources:
-            if is_url(source):
-                resolved.append(source)
-                continue
-            real_path = os.path.realpath(source)
-            upload_root = os.path.realpath(UPLOAD_DIR)
-            if os.path.commonpath([real_path, upload_root]) != upload_root:
-                raise ValueError("参考文件不在允许的上传目录中")
-            with self._lock:
-                cached = self._cache.get(real_path)
-            if not cached:
-                cached = image_to_data_uri(real_path)
-                with self._lock:
-                    self._cache[real_path] = cached
-            resolved.append(cached)
-        return resolved
 
 
 class BatchManager:
@@ -54,7 +29,6 @@ class BatchManager:
             max_workers=MAX_ACTIVE_BATCHES, thread_name_prefix="batch")
         self._tracked: set[str] = set()
         self._lock = threading.Lock()
-        self._resolver = ReferenceResolver()
 
     def start(self) -> None:
         self.store.recover_interrupted()
@@ -144,12 +118,24 @@ class BatchManager:
             self.store.bind_provider_task(item["id"], task_id, key_id)
 
         try:
+            legacy_references = item.get("references") or []
+            legacy_options = item.get("options") or batch.get("request") or {}
+            resumes_submitted_video = (
+                batch.get("media_type") == "video"
+                and item.get("provider_task_id")
+                and item.get("key_id")
+            )
+            if not resumes_submitted_video and (
+                legacy_references or any(legacy_options.get(field) for field in (
+                    "reference_mode", "reference_videos", "reference_audios"
+                ))
+            ):
+                raise RuntimeError("当前版本已取消参考素材，请创建新的纯文本任务")
             if batch.get("media_type") == "video":
                 self._process_video_item(batch, item, on_submitted)
                 return
-            references = self._resolver.resolve(item["references"])
             task_id, results, _message = generate_and_wait(
-                batch["model"], item["prompt"], batch["size"], references,
+                batch["model"], item["prompt"], batch["size"],
                 batch["output_dir"], on_submitted=on_submitted,
             )
             provider_task_id = provider_task_id or task_id
@@ -166,15 +152,11 @@ class BatchManager:
             task_id, results, _message = resume_video_and_wait(
                 item["provider_task_id"], item["key_id"], batch["output_dir"])
         else:
-            references = self._resolver.resolve(item["references"])
             options = item.get("options") or batch.get("request") or {}
             payload = build_video_payload(
                 model=batch["model"], prompt=item["prompt"],
                 seconds=options.get("seconds", ""), size=batch["size"],
-                resolution=options.get("resolution", ""), images=references,
-                reference_mode=options.get("reference_mode", ""),
-                reference_videos=options.get("reference_videos", []),
-                reference_audios=options.get("reference_audios", []),
+                resolution=options.get("resolution", ""),
                 generate_audio=options.get("generate_audio"),
             )
             task_id, results, _message = generate_video_and_wait(

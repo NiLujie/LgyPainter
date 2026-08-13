@@ -67,14 +67,6 @@
               <label class="field"><span>画布尺寸</span><select id="quickSize"></select></label>
               <label class="field"><span>生成数量</span><input id="quickCount" type="number" min="1" max="1000" value="1"></label>
             </div>
-            <div class="divider"><span>可选参考</span></div>
-            <label class="field"><span>参考图 URL</span><input id="quickReferenceUrls" type="text" placeholder="多个 URL 用英文逗号分隔"></label>
-            <label class="upload-zone" id="quickUploadZone">
-              <input id="quickReferenceFiles" type="file" accept="image/*" multiple hidden>
-              <span class="upload-symbol">＋</span>
-              <strong>拖入或选择参考图</strong><small>JPG、PNG、WEBP 等，最多 20 张</small>
-            </label>
-            <div class="file-chips" id="quickFileChips"></div>
             <button class="primary-button" type="submit"><span>开始生成</span><b>→</b></button>
           </form>
 
@@ -97,24 +89,6 @@
               <div class="panel-head"><div><span class="step warm">01</span><h3>描述动态画面</h3></div><span class="muted">视频生成耗时较长，可离开页面</span></div>
               <label class="field prompt-field" data-video-prompt="single"><span>视频 Prompt</span><textarea id="videoPrompt" rows="8" maxlength="20000" placeholder="例如：雨夜城市街道，车辆灯光倒映在路面，电影感镜头缓慢推进……"></textarea><small><span id="videoPromptCount">0</span> / 20,000</small></label>
               <label class="field hidden" data-video-prompt="batch"><span>批量 Prompt（每行一条）</span><textarea id="videoPrompts" rows="10" placeholder="每行一条视频 Prompt，自动去空和去重……"></textarea><small class="field-hint" id="videoPromptLineCount">0 条</small></label>
-              <div class="divider"><span>参考图片</span></div>
-              <label class="field"><span>图片 URL</span><textarea id="videoReferenceUrls" rows="4" placeholder="每行一个 URL，也支持英文逗号分隔"></textarea></label>
-              <label class="upload-zone" id="videoUploadZone">
-                <input id="videoReferenceFiles" type="file" accept="image/*" multiple hidden>
-                <span class="upload-symbol">＋</span><strong>拖入或选择本地参考图</strong><small id="videoImageHint">数量限制随模型自动调整，单图最大 10 MB</small>
-              </label>
-              <div class="file-chips" id="videoFileChips"></div>
-
-              <div class="seedance-options hidden" id="seedanceOptions">
-                <div class="divider"><span>Seedance 参考媒体与音频</span></div>
-                <div class="field-row two">
-                  <label class="field"><span>参考方式</span><select id="videoReferenceMode"><option value="">自动</option><option value="frame">frame · 帧参考</option><option value="media">media · 媒体参考</option></select></label>
-                  <label class="field toggle-field"><span>生成音频</span><span class="toggle-line"><input id="videoGenerateAudio" type="checkbox"><b>随视频生成音频</b></span></label>
-                </div>
-                <label class="field"><span>参考视频 URL（最多 3 个）</span><textarea id="videoReferenceVideos" rows="3" placeholder="每行一个 HTTPS 视频 URL"></textarea></label>
-                <label class="field"><span>参考音频 URL（最多 3 个）</span><textarea id="videoReferenceAudios" rows="3" placeholder="每行一个 HTTPS 音频 URL"></textarea></label>
-                <div class="capacity-note"><span>◎</span><p><strong>Seedance 素材上限</strong><br>图片最多 9 张，视频最多 3 个，音频最多 3 个，三类合计最多 12 个。</p></div>
-              </div>
             </div>
 
             <div class="video-settings">
@@ -126,6 +100,7 @@
                 <label class="field"><span>画面尺寸</span><select id="videoSize"></select></label>
               </div>
               <label class="field hidden" id="videoResolutionField"><span>分辨率</span><select id="videoResolution"></select></label>
+              <label class="field toggle-field hidden" id="videoAudioField"><span>生成音频</span><span class="toggle-line"><input id="videoGenerateAudio" type="checkbox"><b>随视频生成音频</b></span></label>
               <label class="field"><span>每条 Prompt 生成</span><div class="number-suffix"><input id="videoCount" type="number" min="1" max="50" value="1"><span>个</span></div></label>
               <div class="model-capability" id="videoCapabilityText"></div>
               <div class="capacity-note"><span>▶</span><p><strong>视频调度</strong><br>默认每批 2 路并发；提交后关闭页面不会停止任务。</p></div>
@@ -137,8 +112,7 @@
 
       <section class="view" id="view-batch">
         <div class="utility-bar"><div class="utility-copy"><strong>批量图片</strong><span>每行一条 Prompt，单批最多生成 1000 张</span></div><div class="utility-count"><strong id="batchEstimate">0</strong><span>预计生成</span></div></div>
-        <div class="batch-mode-switch"><button class="active" type="button" data-batch-mode="prompt">Prompt 批量</button><button type="button" data-batch-mode="reference">参考图批量</button></div>
-        <form class="panel batch-form batch-subview" id="batchForm" data-batch-panel="prompt">
+        <form class="panel batch-form" id="batchForm">
           <div class="batch-layout">
             <div>
               <div class="panel-head"><div><span class="step">01</span><h3>提供 Prompt 列表</h3></div><span class="muted" id="promptLineCount">0 条</span></div>
@@ -156,30 +130,6 @@
               <label class="field"><span>每条 Prompt 生成</span><div class="number-suffix"><input id="batchCount" type="number" min="1" max="1000" value="1"><span>张</span></div></label>
               <div class="capacity-note"><span>⚡</span><p><strong>并发策略</strong><br>单批次最多 5 路，最多 2 个批次同时运行。</p></div>
               <button class="primary-button" type="submit"><span>创建批量任务</span><b>→</b></button>
-            </div>
-          </div>
-        </form>
-        <form class="panel batch-form batch-subview hidden" id="referenceBatchForm" data-batch-panel="reference">
-          <div class="batch-layout">
-            <div>
-              <div class="panel-head"><div><span class="step">01</span><h3>提供参考图片</h3></div><span class="muted" id="referenceImageCount">0 张</span></div>
-              <label class="upload-zone" id="referenceBatchUploadZone">
-                <input id="referenceBatchFiles" type="file" accept="image/*" multiple hidden>
-                <span class="upload-symbol">＋</span><strong>拖入或选择一组参考图</strong><small>每张参考图按同一 Prompt 生成变体，最多 50 张</small>
-              </label>
-              <div class="file-chips" id="referenceBatchFileChips"></div>
-              <div class="divider"><span>或者使用在线图片</span></div>
-              <label class="field"><span>参考图 URL</span><textarea id="referenceBatchUrls" rows="5" placeholder="每行一个 URL，也支持英文逗号分隔"></textarea></label>
-              <label class="field"><span>共用 Prompt</span><textarea id="referenceBatchPrompt" rows="7" maxlength="20000" placeholder="例如：保留主体构图，将画面转换为温暖的手绘水彩风格……" required></textarea></label>
-            </div>
-            <div class="batch-settings">
-              <div class="panel-head"><div><span class="step">02</span><h3>设置批次</h3></div></div>
-              <label class="field"><span>批次名称</span><input id="referenceBatchTitle" type="text" maxlength="80" placeholder="例如：产品图水彩变体"></label>
-              <label class="field"><span>模型</span><select id="referenceBatchModel"></select></label>
-              <label class="field"><span>画布尺寸</span><select id="referenceBatchSize"></select></label>
-              <label class="field"><span>每张参考图生成</span><div class="number-suffix"><input id="referenceBatchCount" type="number" min="1" max="1000" value="1"><span>张</span></div></label>
-              <div class="capacity-note"><span>◎</span><p><strong>一次上传，一批复用</strong><br>参考图会先安全上传到已配置的图床，再进入生成队列。</p></div>
-              <button class="primary-button" type="submit"><span>创建参考图批次</span><b>→</b></button>
             </div>
           </div>
         </form>

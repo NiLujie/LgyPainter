@@ -26,20 +26,6 @@ class BatchPayloadTests(unittest.TestCase):
             "alpha", "alpha", "alpha", "beta", "beta", "beta",
         ])
 
-    def test_reference_batch_expands_each_reference(self):
-        payload = BatchCreate(
-            kind="reference_batch",
-            model="gpt-image-2",
-            size="1024x1024",
-            prompt="watercolor",
-            reference_urls=["https://example.com/a.png", "https://example.com/b.png"],
-            count_per_prompt=2,
-        )
-        items = _build_items(payload)
-        self.assertEqual(len(items), 4)
-        self.assertEqual(items[0]["references"], ["https://example.com/a.png"])
-        self.assertEqual(items[-1]["references"], ["https://example.com/b.png"])
-
     def test_batch_limit_is_enforced(self):
         payload = BatchCreate(
             kind="prompt_batch",
@@ -80,6 +66,30 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(limits["max_images_per_batch"], 1000)
         self.assertEqual(limits["video_concurrency_per_batch"], 2)
         self.assertEqual(limits["max_videos_per_batch"], 50)
+        self.assertNotIn("max_reference_image_bytes", limits)
+        models = response.json()["video_models"]
+        self.assertNotIn("veo_3_1_fast_fl_hd", models)
+        self.assertNotIn("grok-imagine-video-1.5-preview", models)
+        self.assertNotIn("grok-video-1.5-special", models)
+
+    def test_reference_fields_are_rejected(self):
+        image_response = self.client.post("/api/batches", json={
+            "kind": "quick",
+            "model": "gpt-image-2",
+            "size": "1024x1024",
+            "prompt": "a small orange cat",
+            "reference_urls": ["https://example.com/cat.png"],
+        })
+        self.assertEqual(image_response.status_code, 422)
+
+        video_response = self.client.post("/api/video-batches", json={
+            "model": "sora-2",
+            "prompt": "a small orange cat",
+            "seconds": 4,
+            "size": "16:9",
+            "reference_videos": ["https://example.com/cat.mp4"],
+        })
+        self.assertEqual(video_response.status_code, 422)
 
     def test_create_and_cancel_queued_batch(self):
         response = self.client.post("/api/batches", json={
@@ -122,6 +132,23 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(filtered.status_code, 200)
         self.assertEqual(len(filtered.json()["batches"]), 1)
         self.assertEqual(filtered.json()["batches"][0]["media_type"], "video")
+
+    def test_legacy_reference_batch_cannot_be_retried(self):
+        batch_id = self.store.create_batch(
+            "quick", "legacy", "gpt-image-2", "1024x1024",
+            self.tmp.name,
+            [{"prompt": "legacy", "references": ["old-reference.png"]}],
+        )
+        item = self.store.list_items(batch_id)[0]
+        self.store.set_item_running(item["id"])
+        self.store.finish_item(item["id"], "failed", error="legacy")
+        self.store.refresh_counts(batch_id)
+        self.store.set_batch_status(batch_id, "failed")
+
+        response = self.client.post(f"/api/batches/{batch_id}/retry")
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("取消参考素材", response.json()["detail"])
+        self.mock_manager.submit.assert_not_called()
 
 
 if __name__ == "__main__":

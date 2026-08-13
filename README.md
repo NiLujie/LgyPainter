@@ -1,6 +1,6 @@
 # LgyPainter
 
-LgyPainter 是一个基于 FastAPI 的图像与视频生成工作台，用于管理 Prompt、参考素材、批量任务和多个 API Key。服务负责提交任务、轮询状态、下载结果和保存运行记录，浏览器只处理任务配置与结果查看。
+LgyPainter 是一个基于 FastAPI 的文生图与文生视频工作台，用于管理 Prompt、批量任务和多个 API Key。服务负责提交任务、轮询状态、下载结果和保存运行记录，浏览器只处理任务配置与结果查看。
 
 ![LgyPainter 图片工作台](docs/images/dashboard.png)
 
@@ -9,8 +9,8 @@ LgyPainter 是一个基于 FastAPI 的图像与视频生成工作台，用于管
 ## 功能
 
 - API Key 池：轮换使用多个 Key，并记录占用、冷却和禁用状态。
-- 图片任务：支持单条 Prompt、Prompt 批量和参考图批量。
-- 视频任务：支持 Sora、Gemini Omni、Veo、Grok 和 Seedance 2 系列模型。
+- 图片任务：支持单条 Prompt 和 Prompt 批量。
+- 视频任务：只展示支持纯文本生成的 Sora、Gemini Omni、Veo、Grok 和 Seedance 2 模型。
 - 后台执行：页面关闭后，任务仍由 Python 服务继续处理。
 - 任务管理：查看进度、停止未提交项、重试失败项和下载结果。
 - 状态持久化：批次、子任务和供应商任务 ID 保存到 SQLite。
@@ -87,14 +87,11 @@ python app.py
 
 1. 填写 Prompt。
 2. 选择模型、画布尺寸和生成数量。
-3. 可选：添加在线图片 URL 或上传本地参考图。
-4. 提交后在最近任务或任务中心查看进度。
-
-本地参考图会由服务端转换为接口支持的数据格式，默认单文件上限为 10 MB。
+3. 提交后在最近任务或任务中心查看进度。
 
 ### Prompt 批量
 
-“批量创作 → Prompt 批量”支持直接输入多行 Prompt，也可以导入文件：
+“批量创作”支持直接输入多行 Prompt，也可以导入文件：
 
 | 格式 | 读取规则 |
 | --- | --- |
@@ -109,30 +106,16 @@ python app.py
 去重后的 Prompt 数量 × 每条生成数量
 ```
 
-### 参考图批量
-
-“批量创作 → 参考图批量”可以对一组图片应用同一条 Prompt。参考图可以来自本地文件或 HTTPS URL。
-
-```text
-参考图数量 × 每张生成数量
-```
-
-本地参考图单次最多上传 50 张，最终任务数量仍受单批上限限制。
-
 ### 视频生成
 
-“视频创作”支持单条 Prompt 和 Prompt 批量。模型切换后，页面会根据模型能力更新时长、画面尺寸、分辨率和参考图数量。
+“视频创作”支持单条 Prompt 和 Prompt 批量。模型切换后，页面会根据模型能力更新时长、画面尺寸和分辨率。依赖首帧、尾帧或其他参考素材的模型不会出现在列表中。
 
 Seedance 2 系列还支持：
 
 - `resolution` 分辨率选择；
-- `frame` 和 `media` 参考方式；
-- 可选的音频生成；
-- 最多 9 张参考图片；
-- 最多 3 个参考视频 URL 和 3 个参考音频 URL；
-- 三类参考素材合计最多 12 个。
+- 可选的音频生成。
 
-参考视频和音频目前使用 HTTPS URL。视频完成后由服务端携带原任务使用的 Key 下载，并保存到 `generated_videos/<batch_id>/`。
+视频完成后由服务端携带原任务使用的 Key 下载，并保存到 `generated_videos/<batch_id>/`。
 
 ### 任务中心
 
@@ -204,8 +187,7 @@ flowchart LR
 | `APP_PORT` | `9527` | Web 服务端口 |
 | `APP_ACCESS_TOKEN` | 空 | 可选的页面与 API 访问口令 |
 | `TASK_DB_FILE` | `task_registry.sqlite3` | SQLite 数据库路径 |
-| `UPLOAD_DIR` | `runtime_uploads` | 临时上传目录 |
-| `MAX_REFERENCE_IMAGE_BYTES` | `10485760` | 单张参考图的字节上限 |
+| `UPLOAD_DIR` | `runtime_uploads` | Prompt 文件的临时目录 |
 | `LINGGANYA_BASE_URL` | 灵感鸭图片接口 | 图片 API 地址 |
 | `LINGGANYA_VIDEO_BASE_URL` | 灵感鸭视频接口 | 视频 API 地址 |
 
@@ -238,7 +220,7 @@ LgyPainter/
 ├── tests/                 # 自动化测试
 ├── generated_images/      # 图片结果，Git 忽略
 ├── generated_videos/      # 视频结果，Git 忽略
-├── runtime_uploads/       # 临时参考图，Git 忽略
+├── runtime_uploads/       # Prompt 文件临时目录，Git 忽略
 └── task_registry.sqlite3  # 任务数据库，Git 忽略
 ```
 
@@ -257,7 +239,6 @@ LgyPainter/
 | `POST` | `/api/batches/{id}/cancel` | 停止未提交项 |
 | `POST` | `/api/batches/{id}/retry` | 重试失败或取消项 |
 | `POST` | `/api/uploads/prompts` | 导入 Prompt 文件 |
-| `POST` | `/api/uploads/references` | 上传本地参考图 |
 
 启用 `APP_ACCESS_TOKEN` 后，受保护的 API 请求需要携带 `X-Access-Token` 请求头。
 
@@ -283,10 +264,6 @@ git diff --check
 
 在系统状态页检查 Key 是否全部忙碌、冷却或禁用。也可以调整 Key 获取超时，但不建议在不了解供应商限制的情况下提高单 Key 并发。
 
-### 本地参考图无法使用
-
-确认文件格式受支持且没有超过 `MAX_REFERENCE_IMAGE_BYTES`。也可以改用公网可访问的 HTTPS 图片 URL。
-
 ### Seedance 报告分辨率错误
 
 不同模型支持的分辨率不同。页面会根据模型更新可选项；`resolution` 必须位于请求顶层，不能放入 `extra`。
@@ -306,3 +283,4 @@ git diff --check
 - 访问口令不是完整的用户与权限系统。
 - 只能停止尚未提交的任务，不能撤销供应商已经接收的请求。
 - Key 的实时统计随 Python 进程重置，批次、子任务和结果会保留。
+- 升级前创建且尚未完成的参考素材任务会被标记为失败；请使用纯文本 Prompt 重新创建。
