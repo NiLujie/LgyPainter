@@ -39,6 +39,7 @@
           <div><h1 id="pageTitle">图片创作</h1></div>
         <div class="top-actions">
           <span class="live-pill"><i></i><span id="liveStatus">系统就绪</span></span>
+          <button class="assistant-trigger" id="promptAssistantTrigger" type="button" aria-expanded="false" aria-controls="promptAssistant">✦ 提示词助手</button>
           <button class="icon-button" id="refreshButton" title="刷新">↻</button>
         </div>
       </header>
@@ -136,6 +137,30 @@
       </section>
     </main>
   </div>
+
+  <aside class="prompt-assistant" id="promptAssistant" aria-hidden="true" aria-label="提示词助手">
+    <div class="assistant-head">
+      <div><span class="assistant-kicker">PROMPT BUILDER · BETA</span><h2>提示词助手</h2></div>
+      <button class="icon-button" id="promptAssistantClose" type="button" aria-label="收起提示词助手">×</button>
+    </div>
+    <p class="assistant-intro">用几个创作要素快速组织 Prompt。切换图片或视频页面后，助手会按当前媒介生成对应描述。</p>
+    <div class="assistant-context"><span id="assistantMediaIcon">📷</span><div><strong id="assistantMediaLabel">图片创作</strong><small id="assistantMediaHint">将应用到图片 Prompt</small></div></div>
+    <div class="assistant-fields">
+      <label class="field"><span>想表达什么</span><input id="assistantSubject" maxlength="200" placeholder="例如：一款轻薄的银色耳机"></label>
+      <div class="field-row two">
+        <label class="field"><span>场景</span><select id="assistantScene"><option value="">自动补全</option><option value="现代极简室内">现代极简室内</option><option value="城市街头">城市街头</option><option value="自然户外">自然户外</option><option value="未来科技空间">未来科技空间</option><option value="纯色摄影棚">纯色摄影棚</option></select></label>
+        <label class="field"><span>用途</span><select id="assistantIntent"><option value="">通用创作</option><option value="产品展示">产品展示</option><option value="人物肖像">人物肖像</option><option value="品牌海报">品牌海报</option><option value="社交内容">社交内容</option></select></label>
+      </div>
+      <label class="field"><span>视觉风格</span><select id="assistantStyle"><option value="">自然真实</option><option value="电影感">电影感</option><option value="高级商业摄影">高级商业摄影</option><option value="极简编辑风格">极简编辑风格</option><option value="插画风格">插画风格</option><option value="未来科技感">未来科技感</option></select></label>
+      <div class="field-row two">
+        <label class="field"><span>光线</span><select id="assistantLighting"><option value="">柔和自然光</option><option value="黄金时刻暖光">黄金时刻暖光</option><option value="戏剧化侧光">戏剧化侧光</option><option value="干净棚拍光">干净棚拍光</option><option value="霓虹氛围光">霓虹氛围光</option></select></label>
+        <label class="field"><span>构图</span><select id="assistantComposition"><option value="">主体清晰、层次分明</option><option value="居中对称构图">居中对称构图</option><option value="三分法构图">三分法构图</option><option value="特写镜头">特写镜头</option><option value="广角环境构图">广角环境构图</option></select></label>
+      </div>
+      <label class="field assistant-video-field"><span>镜头运动</span><select id="assistantMotion"><option value="">镜头平稳推进</option><option value="镜头缓慢推进">镜头缓慢推进</option><option value="镜头平滑跟随">镜头平滑跟随</option><option value="固定镜头，主体自然运动">固定镜头，主体自然运动</option><option value="环绕运镜">环绕运镜</option></select></label>
+    </div>
+    <div class="assistant-preview"><div><span>生成预览</span><button class="text-button" id="assistantReset" type="button">重置</button></div><p id="assistantPreview">填写“想表达什么”，这里会生成可编辑的 Prompt。</p></div>
+    <div class="assistant-actions"><button class="secondary-button" id="assistantCopy" type="button">复制 Prompt</button><button class="primary-button" id="assistantApply" type="button"><span>应用到当前页面</span><b>→</b></button></div>
+  </aside>
 
   <div class="drawer-backdrop" id="drawerBackdrop"></div>
   <aside class="task-drawer" id="taskDrawer" aria-hidden="true">

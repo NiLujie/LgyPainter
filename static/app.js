@@ -6,6 +6,7 @@ const state = {
   mediaFilter: "",
   imageMode: "single",
   videoMode: "single",
+  assistantOpen: false,
   token: localStorage.getItem("lgypainter_access_token") || "",
   poller: null,
 };
@@ -70,6 +71,81 @@ function switchView(name) {
   $(".sidebar").classList.remove("open");
   if (name === "tasks") loadBatches();
   if (name === "system") loadStatus();
+  updateAssistantContext();
+}
+
+function currentMedia() {
+  return location.hash.slice(1) === "video" ? "video" : "image";
+}
+
+function assistantPrompt() {
+  const subject = $("#assistantSubject").value.trim();
+  if (!subject) return "";
+  const values = {
+    intent: $("#assistantIntent").value,
+    scene: $("#assistantScene").value,
+    style: $("#assistantStyle").value,
+    lighting: $("#assistantLighting").value,
+    composition: $("#assistantComposition").value,
+    motion: $("#assistantMotion").value,
+  };
+  const parts = [subject, values.intent, values.scene, values.style, values.lighting, values.composition];
+  if (currentMedia() === "video") parts.push(values.motion, "画面自然连贯，细节清晰");
+  else parts.push("画面干净，细节丰富，高质量");
+  return parts.filter(Boolean).join("，") + "。";
+}
+
+function updateAssistantPreview() {
+  const prompt = assistantPrompt();
+  $("#assistantPreview").textContent = prompt || "填写“想表达什么”，这里会生成可编辑的 Prompt。";
+}
+
+function updateAssistantContext() {
+  const video = currentMedia() === "video";
+  $("#assistantMediaIcon").textContent = video ? "🎬" : "📷";
+  $("#assistantMediaLabel").textContent = video ? "视频创作" : "图片创作";
+  $("#assistantMediaHint").textContent = video ? "将应用到视频 Prompt" : "将应用到图片 Prompt";
+  $$(".assistant-video-field").forEach(field => field.classList.toggle("hidden", !video));
+  updateAssistantPreview();
+}
+
+function setAssistantOpen(open) {
+  state.assistantOpen = open;
+  $("#promptAssistant").classList.toggle("open", open);
+  $("#promptAssistant").setAttribute("aria-hidden", String(!open));
+  $("#promptAssistantTrigger").setAttribute("aria-expanded", String(open));
+}
+
+function resetAssistant() {
+  ["#assistantSubject", "#assistantScene", "#assistantIntent", "#assistantStyle", "#assistantLighting", "#assistantComposition", "#assistantMotion"].forEach(selector => {
+    const element = $(selector);
+    element.value = "";
+  });
+  updateAssistantPreview();
+}
+
+async function copyAssistantPrompt() {
+  const prompt = assistantPrompt();
+  if (!prompt) return toast("请先填写想表达的内容", "error");
+  try { await navigator.clipboard.writeText(prompt); toast("Prompt 已复制", "success"); }
+  catch { toast("浏览器未允许复制，请从预览中手动复制", "error"); }
+}
+
+function applyAssistantPrompt() {
+  const prompt = assistantPrompt();
+  if (!prompt) return toast("请先填写想表达的内容", "error");
+  if (currentMedia() === "video") {
+    setVideoMode("single");
+    $("#videoPrompt").value = prompt;
+    $("#videoPromptCount").textContent = prompt.length;
+    updateVideoEstimate();
+  } else {
+    setImageMode("single");
+    $("#quickPrompt").value = prompt;
+    $("#quickPromptCount").textContent = prompt.length;
+    updateImageEstimate();
+  }
+  toast("Prompt 已应用，可继续调整参数后创建任务", "success");
 }
 
 function fillVideoModels() {
@@ -306,6 +382,12 @@ function bindEvents() {
   $$(".nav-item").forEach(item => item.addEventListener("click", () => switchView(item.dataset.view)));
   $$('[data-go]').forEach(item => item.addEventListener("click", () => switchView(item.dataset.go)));
   $("#mobileMenu").addEventListener("click", () => $(".sidebar").classList.toggle("open"));
+  $("#promptAssistantTrigger").addEventListener("click", () => setAssistantOpen(!state.assistantOpen));
+  $("#promptAssistantClose").addEventListener("click", () => setAssistantOpen(false));
+  $$("#assistantSubject, #assistantScene, #assistantIntent, #assistantStyle, #assistantLighting, #assistantComposition, #assistantMotion").forEach(element => element.addEventListener("input", updateAssistantPreview));
+  $("#assistantReset").addEventListener("click", resetAssistant);
+  $("#assistantCopy").addEventListener("click", copyAssistantPrompt);
+  $("#assistantApply").addEventListener("click", applyAssistantPrompt);
   $("#refreshButton").addEventListener("click", () => Promise.all([loadStatus(), loadBatches()]));
   $("#tasksRefresh").addEventListener("click", loadBatches); $("#systemRefresh").addEventListener("click", loadStatus);
   $("#imageForm").addEventListener("submit", submitImage);
@@ -329,7 +411,7 @@ async function init() {
   bindEvents();
   try { await loadConfig(); await Promise.all([loadStatus(), loadBatches()]); }
   catch (error) { if (error.message !== "需要访问口令") toast(error.message, "error"); }
-  switchView(location.hash.slice(1) || "create"); updateImageEstimate();
+  switchView(location.hash.slice(1) || "create"); updateImageEstimate(); updateAssistantContext();
   state.poller = setInterval(() => { loadStatus(); loadBatches(); }, 2500);
 }
 
