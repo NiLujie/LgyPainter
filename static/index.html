@@ -22,6 +22,7 @@
         <button class="nav-item active" data-view="create"><span class="nav-icon" aria-hidden="true">📷</span>图片创作</button>
         <button class="nav-item" data-view="video"><span class="nav-icon" aria-hidden="true">🎬</span>视频创作</button>
         <button class="nav-item" data-view="tasks"><span class="nav-icon" aria-hidden="true">📋</span>任务中心</button>
+        <button class="nav-item" data-view="statistics"><span class="nav-icon" aria-hidden="true">📊</span>使用统计</button>
         <button class="nav-item" data-view="system"><span class="nav-icon" aria-hidden="true">💻</span>系统状态</button>
       </nav>
       <div class="sidebar-foot">
@@ -119,12 +120,19 @@
       </section>
 
       <section class="view" id="view-tasks">
-        <div class="utility-bar"><div class="utility-copy"><strong>任务列表</strong><span>查看进度、停止排队任务或重试失败项</span></div><button class="secondary-button" id="tasksRefresh">↻ 刷新任务</button></div>
+        <div class="utility-bar"><div class="utility-copy"><strong>任务列表</strong><span>查看进度、停止排队任务、重试失败项或清理历史记录</span></div><button class="secondary-button" id="tasksRefresh">↻ 刷新任务</button></div>
         <div class="filter-row" id="taskFilters">
           <button class="filter active" data-status="">全部</button><button class="filter" data-status="running">运行中</button><button class="filter" data-status="queued">排队中</button><button class="filter" data-status="completed">已完成</button><button class="filter" data-status="failed">需处理</button>
         </div>
-        <div class="filter-row media-filters" id="mediaFilters"><button class="filter active" data-media="">全部媒介</button><button class="filter" data-media="image">图片</button><button class="filter" data-media="video">视频</button></div>
+        <div class="task-toolbar"><div class="filter-row media-filters" id="mediaFilters"><button class="filter active" data-media="">全部媒介</button><button class="filter" data-media="image">图片</button><button class="filter" data-media="video">视频</button></div><label class="archive-toggle"><input id="includeArchived" type="checkbox"><span>显示 90 天前已结束任务</span></label></div>
         <div class="task-list" id="taskList"></div>
+        <div class="pagination" id="taskPagination"></div>
+      </section>
+
+      <section class="view" id="view-statistics">
+        <div class="utility-bar"><div class="utility-copy"><strong>使用统计</strong><span>基于已有任务记录汇总，不额外记录个人行为数据</span></div><div class="range-switch" id="statsRange"><button class="active" data-days="7">7 天</button><button data-days="30">30 天</button><button data-days="90">90 天</button><button data-days="365">一年</button></div></div>
+        <div class="stats-metrics" id="statsMetrics"></div>
+        <div class="stats-grid"><section class="panel chart-panel wide"><div class="panel-head"><div><span class="step">TREND</span><h3>任务与完成结果</h3></div><span class="muted" id="statsTrendLabel">近 7 天</span></div><div class="line-chart" id="statsLineChart"></div></section><section class="panel chart-panel"><div class="panel-head"><div><span class="step warm">MEDIA</span><h3>媒介分布</h3></div></div><div class="donut-chart" id="statsDonut"></div></section><section class="panel chart-panel"><div class="panel-head"><div><span class="step">MODEL</span><h3>常用模型</h3></div></div><div class="bar-chart" id="statsBars"></div></section></div>
       </section>
 
       <section class="view" id="view-system">
@@ -148,6 +156,7 @@
   </div>
 
   <div class="toast-region" id="toastRegion" aria-live="polite"></div>
+  <button class="back-to-top" id="backToTop" type="button" aria-label="回到页面顶部">↑</button>
   <script src="/assets/app.js" defer></script>
 </body>
 </html>

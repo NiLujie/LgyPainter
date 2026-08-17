@@ -60,7 +60,9 @@ class WebApiTests(unittest.TestCase):
     def test_config_exposes_fixed_capacity(self):
         response = self.client.get("/api/config")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["version"], "5.1.1")
+        self.assertEqual(response.json()["version"], "5.2.0-task-center.beta.1")
+        self.assertTrue(response.json()["features"]["task_pagination"])
+        self.assertTrue(response.json()["features"]["usage_statistics"])
         limits = response.json()["limits"]
         self.assertEqual(limits["max_active_batches"], 2)
         self.assertEqual(limits["generation_concurrency_per_batch"], 5)
@@ -172,6 +174,57 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 409)
         self.assertIn("取消参考素材", response.json()["detail"])
         self.mock_manager.submit.assert_not_called()
+
+    def test_task_list_and_detail_are_paginated(self):
+        batch_ids = [self.store.create_batch(
+            "quick", f"task-{index}", "gpt-image-2", "1024x1024", self.tmp.name,
+            [{"prompt": f"prompt-{index}"} for _ in range(3)],
+        ) for index in range(23)]
+        listing = self.client.get("/api/batches?page=2&page_size=5")
+        self.assertEqual(listing.status_code, 200)
+        self.assertEqual(len(listing.json()["batches"]), 5)
+        self.assertEqual(listing.json()["pagination"], {
+            "page": 2, "page_size": 5, "total": 23, "pages": 5,
+        })
+        detail = self.client.get(f"/api/batches/{batch_ids[0]}?page=2&page_size=2")
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(len(detail.json()["items"]), 1)
+        self.assertEqual(detail.json()["items_pagination"]["pages"], 2)
+
+    def test_finished_task_can_be_deleted_but_active_task_cannot(self):
+        finished = self.store.create_batch(
+            "quick", "done", "gpt-image-2", "1024x1024", self.tmp.name,
+            [{"prompt": "done"}],
+        )
+        self.store.set_batch_status(finished, "completed")
+        deleted = self.client.delete(f"/api/batches/{finished}")
+        self.assertEqual(deleted.status_code, 200)
+        self.assertIsNone(self.store.get_batch(finished))
+
+        active = self.store.create_batch(
+            "quick", "active", "gpt-image-2", "1024x1024", self.tmp.name,
+            [{"prompt": "active"}],
+        )
+        blocked = self.client.delete(f"/api/batches/{active}")
+        self.assertEqual(blocked.status_code, 409)
+
+    def test_statistics_uses_existing_task_records(self):
+        batch_id = self.store.create_batch(
+            "quick", "statistics", "gpt-image-2", "1024x1024", self.tmp.name,
+            [{"prompt": "one"}, {"prompt": "two"}],
+        )
+        items = self.store.list_items(batch_id)
+        self.store.set_item_running(items[0]["id"])
+        self.store.finish_item(items[0]["id"], "succeeded", ["one.png"])
+        self.store.set_item_running(items[1]["id"])
+        self.store.finish_item(items[1]["id"], "failed", error="failed")
+        self.store.refresh_counts(batch_id)
+        self.store.set_batch_status(batch_id, "partial")
+        stats = self.client.get("/api/statistics?days=7")
+        self.assertEqual(stats.status_code, 200)
+        self.assertEqual(stats.json()["summary"]["requested"], 2)
+        self.assertEqual(stats.json()["summary"]["succeeded"], 1)
+        self.assertEqual(stats.json()["summary"]["success_rate"], 50.0)
 
 
 if __name__ == "__main__":

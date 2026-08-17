@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 import sys
 import uuid
 from contextlib import asynccontextmanager
@@ -63,7 +64,7 @@ async def lifespan(_app: FastAPI):
     manager.shutdown()
 
 
-app = FastAPI(title="LgyPainter", version="5.1.1", lifespan=lifespan)
+app = FastAPI(title="LgyPainter", version="5.2.0-task-center.beta.1", lifespan=lifespan)
 app.mount("/assets", StaticFiles(directory=STATIC_DIR), name="assets")
 app.mount("/generated", StaticFiles(directory=OUTPUT_ROOT), name="generated")
 app.mount("/generated-videos", StaticFiles(directory=VIDEO_OUTPUT_ROOT), name="generated-videos")
@@ -180,11 +181,14 @@ def index():
 def get_config():
     return {
         "app_name": "LgyPainter",
-        "version": "5.1.1",
+        "version": "5.2.0-task-center.beta.1",
         "models": MODEL_SIZES,
         "video_models": public_video_models(),
         "auth_required": bool(APP_ACCESS_TOKEN),
-        "features": {"video_generation": True, "prompt_file_upload": True},
+        "features": {
+            "video_generation": True, "prompt_file_upload": True,
+            "task_pagination": True, "usage_statistics": True,
+        },
         "limits": {
             "max_active_batches": MAX_ACTIVE_BATCHES,
             "generation_concurrency_per_batch": BATCH_GENERATION_CONCURRENCY,
@@ -257,18 +261,43 @@ def create_video_batch(payload: VideoBatchCreate):
 
 
 @app.get("/api/batches", dependencies=[Depends(require_access)])
-def list_batches(limit: int = 50, status: str | None = None,
-                 media_type: str | None = None):
-    return {"batches": store.list_batches(
-        min(max(limit, 1), 100), status, media_type)}
+def list_batches(page: int = 1, page_size: int = 20, status: str | None = None,
+                 media_type: str | None = None, include_archived: bool = False):
+    return store.list_batches_page(
+        page, page_size, status, media_type, include_archived)
 
 
 @app.get("/api/batches/{batch_id}", dependencies=[Depends(require_access)])
-def get_batch(batch_id: str):
-    batch = store.get_batch(batch_id, include_items=True)
+def get_batch(batch_id: str, page: int = 1, page_size: int = 24):
+    batch = store.get_batch_page(batch_id, page, page_size)
     if not batch:
         raise HTTPException(status_code=404, detail="批次不存在")
     return batch
+
+
+def _remove_batch_output(output_dir: str) -> None:
+    """只清理受应用管理的结果目录，避免历史数据污染造成越界删除。"""
+    candidate = Path(output_dir).resolve()
+    roots = (OUTPUT_ROOT.resolve(), VIDEO_OUTPUT_ROOT.resolve())
+    if any(candidate != root and root in candidate.parents for root in roots):
+        shutil.rmtree(candidate, ignore_errors=True)
+
+
+@app.delete("/api/batches/{batch_id}", dependencies=[Depends(require_access)])
+def delete_batch(batch_id: str):
+    try:
+        batch = store.delete_finished_batch(batch_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if not batch:
+        raise HTTPException(status_code=404, detail="批次不存在")
+    _remove_batch_output(batch["output_dir"])
+    return {"ok": True, "message": "任务及本地结果已删除"}
+
+
+@app.get("/api/statistics", dependencies=[Depends(require_access)])
+def get_statistics(days: int = 30):
+    return store.usage_statistics(days)
 
 
 @app.post("/api/batches/{batch_id}/cancel", dependencies=[Depends(require_access)])

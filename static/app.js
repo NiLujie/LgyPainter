@@ -4,6 +4,10 @@ const state = {
   batches: [],
   taskFilter: "",
   mediaFilter: "",
+  taskPage: 1,
+  taskPagination: null,
+  includeArchived: false,
+  statsDays: 7,
   imageMode: "single",
   videoMode: "single",
   token: localStorage.getItem("lgypainter_access_token") || "",
@@ -65,10 +69,11 @@ function switchView(name) {
   if (name === "batch") name = "create";
   $$(".view").forEach(view => view.classList.toggle("active", view.id === `view-${name}`));
   $$(".nav-item").forEach(item => item.classList.toggle("active", item.dataset.view === name));
-  $("#pageTitle").textContent = ({create:"图片创作", video:"视频创作", tasks:"任务中心", system:"系统状态"})[name];
+  $("#pageTitle").textContent = ({create:"图片创作", video:"视频创作", tasks:"任务中心", statistics:"使用统计", system:"系统状态"})[name];
   location.hash = name;
   $(".sidebar").classList.remove("open");
   if (name === "tasks") loadBatches();
+  if (name === "statistics") loadStatistics();
   if (name === "system") loadStatus();
 }
 
@@ -154,10 +159,14 @@ function renderSystem(pool) {
 async function loadBatches() {
   try {
     const params = new URLSearchParams();
+    params.set("page", state.taskPage);
+    params.set("page_size", "20");
     if (state.taskFilter) params.set("status", state.taskFilter);
     if (state.mediaFilter) params.set("media_type", state.mediaFilter);
-    const result = await api(`/api/batches${params.size ? `?${params}` : ""}`);
+    if (state.includeArchived) params.set("include_archived", "true");
+    const result = await api(`/api/batches?${params}`);
     state.batches = result.batches;
+    state.taskPagination = result.pagination;
     renderTasks();
   } catch (error) { if (error.message !== "需要访问口令") toast(error.message, "error"); }
 }
@@ -166,6 +175,7 @@ function renderTasks() {
   const root = $("#taskList");
   if (!state.batches.length) {
     root.innerHTML = `<div class="panel empty-state"><span>◇</span><p>没有符合条件的任务</p><small>去图片创作或视频创作创建一个任务</small></div>`;
+    renderPagination($("#taskPagination"), null, () => {});
     return;
   }
   root.innerHTML = state.batches.map(batch => {
@@ -175,21 +185,92 @@ function renderTasks() {
     return `<article class="task-card" data-id="${batch.id}"><div class="task-title"><strong><span class="media-tag media-${batch.media_type}">${mediaLabel}</span>${escapeHtml(batch.title)}</strong><small>${escapeHtml(batch.model)} · ${escapeHtml(batch.size)}${details} · ${formatTime(batch.created_at)}</small></div><div class="task-progress"><p><span>${batch.succeeded} 成功 · ${batch.failed} 失败</span><b>${percent}%</b></p><div class="progress-track"><i style="width:${percent}%"></i></div></div><span class="status-badge status-${batch.status}">${statusLabel(batch.status)}</span><span class="task-arrow">›</span></article>`;
   }).join("");
   $$(".task-card", root).forEach(card => card.addEventListener("click", () => openBatch(card.dataset.id)));
+  renderPagination($("#taskPagination"), state.taskPagination, page => { state.taskPage = page; loadBatches(); });
 }
 
-async function openBatch(batchId) {
+function renderPagination(root, pagination, onPage) {
+  if (!pagination || pagination.pages <= 1) { root.innerHTML = ""; return; }
+  const {page, pages, total} = pagination;
+  const controls = Array.from({length: pages}, (_, index) => index + 1)
+    .filter(value => value === 1 || value === pages || Math.abs(value - page) <= 1)
+    .reduce((values, value) => values.length && value - values[values.length - 1] > 1 ? [...values, "…", value] : [...values, value], []);
+  root.innerHTML = `<small>共 ${total} 条</small><button class="page-button" data-page="${page - 1}" ${page === 1 ? "disabled" : ""}>‹</button>${controls.map(value => value === "…" ? `<span>…</span>` : `<button class="page-button ${value === page ? "active" : ""}" data-page="${value}">${value}</button>`).join("")}<button class="page-button" data-page="${page + 1}" ${page === pages ? "disabled" : ""}>›</button>`;
+  $$("button[data-page]", root).forEach(button => button.addEventListener("click", () => onPage(Number(button.dataset.page))));
+}
+
+async function openBatch(batchId, page = 1) {
   try {
-    const batch = await api(`/api/batches/${batchId}`);
+    const batch = await api(`/api/batches/${batchId}?page=${page}&page_size=24`);
     $("#drawerTitle").textContent = batch.title;
     const canCancel = ["queued","running"].includes(batch.status);
     const canRetry = batch.failed || batch.cancelled;
+    const canDelete = !canCancel;
     $("#drawerContent").innerHTML = `
       <div class="drawer-summary"><div><strong>${batch.total}</strong><span>总任务</span></div><div><strong>${batch.succeeded}</strong><span>已成功</span></div><div><strong>${batch.failed}</strong><span>失败</span></div><div><strong>${batch.cancelled}</strong><span>已停止</span></div></div>
-      <div class="drawer-actions">${canCancel ? `<button class="secondary-button" id="cancelBatch">停止未提交任务</button>` : ""}${canRetry ? `<button class="primary-button" id="retryBatch"><span>重试失败项</span><b>↻</b></button>` : ""}</div>
-      <div class="item-grid">${batch.items.map(item => itemCard(item, batch.media_type)).join("")}</div>`;
+      <div class="drawer-actions">${canCancel ? `<button class="secondary-button" id="cancelBatch">停止未提交任务</button>` : ""}${canRetry ? `<button class="primary-button" id="retryBatch"><span>重试失败项</span><b>↻</b></button>` : ""}${canDelete ? `<button class="danger-button" id="deleteBatch">删除任务</button>` : ""}</div>
+      <div class="item-grid">${batch.items.map(item => itemCard(item, batch.media_type)).join("")}</div><div class="pagination drawer-pagination" id="itemPagination"></div>`;
     if (canCancel) $("#cancelBatch").addEventListener("click", () => batchAction(batchId, "cancel"));
     if (canRetry) $("#retryBatch").addEventListener("click", () => batchAction(batchId, "retry"));
+    if (canDelete) $("#deleteBatch").addEventListener("click", () => deleteBatch(batch));
+    renderPagination($("#itemPagination"), batch.items_pagination, nextPage => openBatch(batchId, nextPage));
     $("#taskDrawer").classList.add("open"); $("#drawerBackdrop").classList.add("open"); $("#taskDrawer").setAttribute("aria-hidden", "false");
+  } catch (error) { toast(error.message, "error"); }
+}
+
+async function deleteBatch(batch) {
+  if (!window.confirm(`删除“${batch.title}”及其 ${batch.total} 个本地结果？此操作无法恢复。`)) return;
+  try {
+    const result = await api(`/api/batches/${batch.id}`, {method:"DELETE"});
+    toast(result.message, "success"); closeDrawer(); await loadBatches();
+  } catch (error) { toast(error.message, "error"); }
+}
+
+function statMetric(value, label, note = "") {
+  return `<div class="metric-box"><strong>${value}</strong><span>${label}</span>${note ? `<small>${note}</small>` : ""}</div>`;
+}
+
+function chartDates(days) {
+  const values = [];
+  for (let index = days - 1; index >= 0; index -= 1) {
+    const date = new Date(); date.setHours(0, 0, 0, 0); date.setDate(date.getDate() - index);
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    values.push(`${date.getFullYear()}-${month}-${day}`);
+  }
+  return values;
+}
+
+function renderLineChart(stats) {
+  const dates = chartDates(stats.days);
+  const created = Object.fromEntries(stats.created_daily.map(item => [item.day, item.value]));
+  const completed = Object.fromEntries(stats.completed_daily.map(item => [item.day, item.value]));
+  const series = dates.map(day => ({day, created: created[day] || 0, completed: completed[day] || 0}));
+  const max = Math.max(1, ...series.flatMap(item => [item.created, item.completed]));
+  const width = 680, height = 210, padding = 24;
+  const points = key => series.map((item, index) => [padding + index * (width - padding * 2) / Math.max(series.length - 1, 1), height - padding - item[key] / max * (height - padding * 2)]);
+  const path = values => values.map(([x, y], index) => index ? `L ${x.toFixed(1)} ${y.toFixed(1)}` : `M ${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
+  $("#statsLineChart").innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="任务与完成结果趋势"><path class="chart-grid" d="M ${padding} ${height - padding} H ${width - padding}"/><path class="chart-line created" d="${path(points("created"))}"/><path class="chart-line completed" d="${path(points("completed"))}"/></svg><div class="chart-legend"><span><i class="created"></i>创建任务</span><span><i class="completed"></i>完成结果</span><span>最高 ${max}</span></div>`;
+}
+
+function renderDonut(stats) {
+  const total = stats.media.reduce((sum, item) => sum + item.value, 0);
+  const image = stats.media.find(item => item.media_type === "image")?.value || 0;
+  const ratio = total ? image / total * 100 : 0;
+  $("#statsDonut").innerHTML = `<div class="donut" style="--portion:${ratio}%"><strong>${total}</strong><span>请求总数</span></div><div class="donut-legend"><span><i class="image"></i>图片 ${image}</span><span><i class="video"></i>视频 ${total - image}</span></div>`;
+}
+
+function renderBars(stats) {
+  const max = Math.max(1, ...stats.models.map(item => item.value));
+  $("#statsBars").innerHTML = stats.models.length ? stats.models.map(item => `<div class="bar-row"><span title="${escapeHtml(item.model)}">${escapeHtml(item.model)}</span><div><i style="width:${item.value / max * 100}%"></i></div><b>${item.value}</b></div>`).join("") : `<p class="muted">暂无统计数据</p>`;
+}
+
+async function loadStatistics() {
+  try {
+    const stats = await api(`/api/statistics?days=${state.statsDays}`);
+    const summary = stats.summary;
+    $("#statsMetrics").innerHTML = [statMetric(summary.batches, "创建批次"), statMetric(summary.requested, "请求生成"), statMetric(summary.succeeded, "成功结果"), statMetric(`${summary.success_rate}%`, "成功率", `${summary.failed} 失败 · ${summary.cancelled} 停止`)].join("");
+    $("#statsTrendLabel").textContent = `近 ${stats.days} 天`;
+    renderLineChart(stats); renderDonut(stats); renderBars(stats);
   } catch (error) { toast(error.message, "error"); }
 }
 
@@ -308,6 +389,10 @@ function bindEvents() {
   $("#mobileMenu").addEventListener("click", () => $(".sidebar").classList.toggle("open"));
   $("#refreshButton").addEventListener("click", () => Promise.all([loadStatus(), loadBatches()]));
   $("#tasksRefresh").addEventListener("click", loadBatches); $("#systemRefresh").addEventListener("click", loadStatus);
+  $("#includeArchived").addEventListener("change", event => { state.includeArchived = event.target.checked; state.taskPage = 1; loadBatches(); });
+  $("#statsRange").addEventListener("click", event => { const button = event.target.closest("button[data-days]"); if (!button) return; $$("button", $("#statsRange")).forEach(item => item.classList.toggle("active", item === button)); state.statsDays = Number(button.dataset.days); loadStatistics(); });
+  $("#backToTop").addEventListener("click", () => window.scrollTo({top:0, behavior:"smooth"}));
+  window.addEventListener("scroll", () => $("#backToTop").classList.toggle("visible", window.scrollY > 420));
   $("#imageForm").addEventListener("submit", submitImage);
   $$('[data-image-mode]').forEach(button => button.addEventListener("click", () => setImageMode(button.dataset.imageMode)));
   $("#videoForm").addEventListener("submit", submitVideo);
@@ -319,8 +404,8 @@ function bindEvents() {
   $("#promptFile").addEventListener("change", event => event.target.files[0] && importPromptFile(event.target.files[0], "#batchPrompts", updateImageEstimate));
   $("#videoPromptFile").addEventListener("change", event => event.target.files[0] && importPromptFile(event.target.files[0], "#videoPrompts", updateVideoEstimate));
   $("#drawerClose").addEventListener("click", closeDrawer); $("#drawerBackdrop").addEventListener("click", closeDrawer);
-  $("#taskFilters").addEventListener("click", event => { const button=event.target.closest(".filter"); if(!button)return; $$(".filter", $("#taskFilters")).forEach(item=>item.classList.remove("active")); button.classList.add("active"); state.taskFilter=button.dataset.status; loadBatches(); });
-  $("#mediaFilters").addEventListener("click", event => { const button=event.target.closest(".filter"); if(!button)return; $$(".filter", $("#mediaFilters")).forEach(item=>item.classList.remove("active")); button.classList.add("active"); state.mediaFilter=button.dataset.media; loadBatches(); });
+  $("#taskFilters").addEventListener("click", event => { const button=event.target.closest(".filter"); if(!button)return; $$(".filter", $("#taskFilters")).forEach(item=>item.classList.remove("active")); button.classList.add("active"); state.taskFilter=button.dataset.status; state.taskPage=1; loadBatches(); });
+  $("#mediaFilters").addEventListener("click", event => { const button=event.target.closest(".filter"); if(!button)return; $$(".filter", $("#mediaFilters")).forEach(item=>item.classList.remove("active")); button.classList.add("active"); state.mediaFilter=button.dataset.media; state.taskPage=1; loadBatches(); });
   $("#authForm").addEventListener("submit", async event => { event.preventDefault(); state.token=$("#accessToken").value; try { await api("/api/session/verify", {method:"POST"}); localStorage.setItem("lgypainter_access_token", state.token); $("#authModal").classList.remove("open"); $("#authError").textContent=""; await Promise.all([loadStatus(),loadBatches()]); } catch(error){ $("#authError").textContent=error.message; } });
   window.addEventListener("hashchange", () => switchView(location.hash.slice(1) || "create"));
 }

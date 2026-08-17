@@ -158,6 +158,33 @@ class BatchStore:
                 batch["items"] = [self._decode(row) for row in rows]
         return batch
 
+    def get_batch_page(self, batch_id: str, page: int = 1,
+                       page_size: int = 24) -> dict | None:
+        """返回批次及其分页子任务，避免大批次一次加载全部结果。"""
+        self.initialize()
+        page = max(page, 1)
+        page_size = min(max(page_size, 1), 100)
+        with self._connect() as conn:
+            batch = self._decode(conn.execute(
+                "SELECT * FROM batches WHERE id = ?", (batch_id,)).fetchone())
+            if not batch:
+                return None
+            total = conn.execute(
+                "SELECT COUNT(*) FROM generation_items WHERE batch_id = ?", (batch_id,)
+            ).fetchone()[0]
+            pages = max((total + page_size - 1) // page_size, 1)
+            page = min(page, pages)
+            rows = conn.execute(
+                """SELECT * FROM generation_items WHERE batch_id = ?
+                   ORDER BY position LIMIT ? OFFSET ?""",
+                (batch_id, page_size, (page - 1) * page_size),
+            ).fetchall()
+        batch["items"] = [self._decode(row) for row in rows]
+        batch["items_pagination"] = {
+            "page": page, "page_size": page_size, "total": total, "pages": pages,
+        }
+        return batch
+
     def set_output_dir(self, batch_id: str, output_dir: str) -> None:
         with self._connect() as conn:
             conn.execute(
@@ -165,8 +192,54 @@ class BatchStore:
                 (output_dir, time.time(), batch_id),
             )
 
+    def list_batches_page(self, page: int = 1, page_size: int = 20,
+                          status: str | None = None,
+                          media_type: str | None = None,
+                          include_archived: bool = False,
+                          archive_days: int = 90) -> dict:
+        """分页列出批次；默认隐藏过期的已结束历史，运行中任务始终保留。"""
+        self.initialize()
+        page = max(page, 1)
+        page_size = min(max(page_size, 1), 100)
+        conditions: list[str] = []
+        params: list = []
+        if status:
+            if status == "failed":
+                conditions.append("status IN ('failed','partial','cancelled')")
+            else:
+                conditions.append("status = ?")
+                params.append(status)
+        if media_type in {"image", "video"}:
+            conditions.append("media_type = ?")
+            params.append(media_type)
+        if not include_archived:
+            cutoff = time.time() - max(archive_days, 1) * 86400
+            conditions.append(
+                "(status IN ('queued', 'running') OR COALESCE(completed_at, created_at) >= ?)"
+            )
+            params.append(cutoff)
+        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        with self._connect() as conn:
+            total = conn.execute(
+                f"SELECT COUNT(*) FROM batches {where}", params
+            ).fetchone()[0]
+            pages = max((total + page_size - 1) // page_size, 1)
+            page = min(page, pages)
+            rows = conn.execute(
+                f"""SELECT * FROM batches {where}
+                    ORDER BY created_at DESC LIMIT ? OFFSET ?""",
+                [*params, page_size, (page - 1) * page_size],
+            ).fetchall()
+        return {
+            "batches": [self._decode(row) for row in rows],
+            "pagination": {"page": page, "page_size": page_size, "total": total, "pages": pages},
+            "archive_days": archive_days,
+            "include_archived": include_archived,
+        }
+
     def list_batches(self, limit: int = 50, status: str | None = None,
                      media_type: str | None = None) -> list[dict]:
+        """兼容调度器的完整队列读取；前端列表请使用 list_batches_page。"""
         self.initialize()
         conditions: list[str] = []
         params: list = []
@@ -180,12 +253,75 @@ class BatchStore:
             conditions.append("media_type = ?")
             params.append(media_type)
         where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
-        params.append(limit)
         with self._connect() as conn:
             rows = conn.execute(
-                f"SELECT * FROM batches {where} ORDER BY created_at DESC LIMIT ?", params
+                f"SELECT * FROM batches {where} ORDER BY created_at DESC LIMIT ?",
+                [*params, min(max(limit, 1), 5000)],
             ).fetchall()
         return [self._decode(row) for row in rows]
+
+    def delete_finished_batch(self, batch_id: str) -> dict | None:
+        """删除已结束批次及关联子任务，结果目录由调用方在校验后清理。"""
+        self.initialize()
+        with self._connect() as conn:
+            batch = self._decode(conn.execute(
+                "SELECT * FROM batches WHERE id = ?", (batch_id,)).fetchone())
+            if not batch:
+                return None
+            if batch["status"] in {"queued", "running"}:
+                raise ValueError("运行中的任务不能删除")
+            conn.execute("DELETE FROM batches WHERE id = ?", (batch_id,))
+        return batch
+
+    def usage_statistics(self, days: int = 30) -> dict:
+        """基于现有任务表聚合轻量使用统计，不记录额外行为数据。"""
+        self.initialize()
+        days = min(max(days, 1), 365)
+        cutoff = time.time() - days * 86400
+        with self._connect() as conn:
+            summary = conn.execute(
+                """SELECT COUNT(*) AS batches, COALESCE(SUM(total), 0) AS requested,
+                          COALESCE(SUM(succeeded), 0) AS succeeded,
+                          COALESCE(SUM(failed), 0) AS failed,
+                          COALESCE(SUM(cancelled), 0) AS cancelled
+                   FROM batches WHERE created_at >= ?""", (cutoff,)
+            ).fetchone()
+            media = conn.execute(
+                """SELECT media_type, COALESCE(SUM(total), 0) AS value
+                   FROM batches WHERE created_at >= ? GROUP BY media_type""", (cutoff,)
+            ).fetchall()
+            models = conn.execute(
+                """SELECT model, COALESCE(SUM(total), 0) AS value
+                   FROM batches WHERE created_at >= ? GROUP BY model
+                   ORDER BY value DESC, model ASC LIMIT 8""", (cutoff,)
+            ).fetchall()
+            created = conn.execute(
+                """SELECT date(created_at, 'unixepoch', 'localtime') AS day, COUNT(*) AS value
+                   FROM batches WHERE created_at >= ? GROUP BY day ORDER BY day""", (cutoff,)
+            ).fetchall()
+            completed = conn.execute(
+                """SELECT date(completed_at, 'unixepoch', 'localtime') AS day, COUNT(*) AS value
+                   FROM generation_items WHERE completed_at >= ? AND status = 'succeeded'
+                   GROUP BY day ORDER BY day""", (cutoff,)
+            ).fetchall()
+        successful = int(summary["succeeded"] or 0)
+        failed = int(summary["failed"] or 0)
+        return {
+            "days": days,
+            "summary": {
+                "batches": int(summary["batches"] or 0),
+                "requested": int(summary["requested"] or 0),
+                "succeeded": successful,
+                "failed": failed,
+                "cancelled": int(summary["cancelled"] or 0),
+                "success_rate": round(successful / (successful + failed) * 100, 1)
+                if successful + failed else 0,
+            },
+            "media": [dict(row) for row in media],
+            "models": [dict(row) for row in models],
+            "created_daily": [dict(row) for row in created],
+            "completed_daily": [dict(row) for row in completed],
+        }
 
     def list_items(self, batch_id: str, statuses: Iterable[str] | None = None) -> list[dict]:
         self.initialize()
