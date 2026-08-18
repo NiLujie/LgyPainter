@@ -247,8 +247,14 @@ function renderLineChart(stats) {
   const completed = Object.fromEntries(stats.completed_daily.map(item => [item.day, item.value]));
   const series = dates.map(day => ({day, created: created[day] || 0, completed: completed[day] || 0}));
   const max = Math.max(1, ...series.flatMap(item => [item.created, item.completed]));
-  const width = 680, height = 210, padding = 24;
-  const points = key => series.map((item, index) => [padding + index * (width - padding * 2) / Math.max(series.length - 1, 1), height - padding - item[key] / max * (height - padding * 2)]);
+  const width = 680, height = 230;
+  const plot = {left: 44, right: 18, top: 16, bottom: 34};
+  const plotWidth = width - plot.left - plot.right;
+  const plotHeight = height - plot.top - plot.bottom;
+  const points = key => series.map((item, index) => [plot.left + index * plotWidth / Math.max(series.length - 1, 1), plot.top + plotHeight - item[key] / max * plotHeight]);
+  const yTicks = [...new Set(Array.from({length: 5}, (_, index) => Math.round(max * index / 4)))];
+  const xIndexes = [...new Set([0, Math.floor((series.length - 1) / 2), series.length - 1])];
+  const formatDay = day => day.slice(5).replace("-", "/");
   const smoothPath = values => {
     if (values.length < 2) return "";
     let path = `M ${values[0][0].toFixed(1)} ${values[0][1].toFixed(1)}`;
@@ -260,7 +266,15 @@ function renderLineChart(stats) {
     const [lastX, lastY] = values[values.length - 1];
     return `${path} Q ${lastX.toFixed(1)} ${lastY.toFixed(1)} ${lastX.toFixed(1)} ${lastY.toFixed(1)}`;
   };
-  $("#statsLineChart").innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="任务与完成结果趋势"><path class="chart-grid" d="M ${padding} ${height - padding} H ${width - padding}"/><path class="chart-line created" d="${smoothPath(points("created"))}"/><path class="chart-line completed" d="${smoothPath(points("completed"))}"/></svg><div class="chart-legend"><span><i class="created"></i>创建任务</span><span><i class="completed"></i>完成结果</span><span>最高 ${max}</span></div>`;
+  const yAxis = yTicks.map(value => {
+    const y = (plot.top + plotHeight - value / max * plotHeight).toFixed(1);
+    return `<g><line class="chart-grid" x1="${plot.left}" y1="${y}" x2="${width - plot.right}" y2="${y}"/><text class="chart-axis-label" x="${plot.left - 8}" y="${Number(y) + 3}">${value}</text></g>`;
+  }).join("");
+  const xAxis = xIndexes.map(index => {
+    const x = (plot.left + index * plotWidth / Math.max(series.length - 1, 1)).toFixed(1);
+    return `<g><line class="chart-tick" x1="${x}" y1="${height - plot.bottom}" x2="${x}" y2="${height - plot.bottom + 4}"/><text class="chart-axis-label chart-axis-label-x" x="${x}" y="${height - 10}">${formatDay(series[index].day)}</text></g>`;
+  }).join("");
+  $("#statsLineChart").innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="任务与完成结果趋势，横轴为日期，纵轴为任务数量"><g class="chart-axis">${yAxis}<line class="chart-axis-line" x1="${plot.left}" y1="${plot.top}" x2="${plot.left}" y2="${height - plot.bottom}"/><line class="chart-axis-line" x1="${plot.left}" y1="${height - plot.bottom}" x2="${width - plot.right}" y2="${height - plot.bottom}"/>${xAxis}</g><path class="chart-line created" d="${smoothPath(points("created"))}"/><path class="chart-line completed" d="${smoothPath(points("completed"))}"/></svg><div class="chart-legend"><span><i class="created"></i>创建任务</span><span><i class="completed"></i>完成结果</span><span>横轴：日期 · 纵轴：数量 · 最高 ${max}</span></div>`;
 }
 
 function renderDonut(stats) {
