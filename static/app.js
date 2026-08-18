@@ -334,7 +334,6 @@ async function submitVideo(event) {
     }
     const batch = await api("/api/video-batches", {method:"POST", body:JSON.stringify(payload)});
     toast(`视频任务已创建：${batch.total} 个`, "success");
-    await loadBatches(); switchView("tasks"); openBatch(batch.id);
   } catch (error) { toast(error.message, "error"); }
   finally { setButtonLoading(button, false); }
 }
@@ -383,7 +382,6 @@ async function submitImage(event) {
     };
     const batch = await api("/api/batches", {method:"POST", body:JSON.stringify(payload)});
     toast(`图片任务已创建：${batch.total} 张`, "success");
-    await loadBatches(); switchView("tasks"); openBatch(batch.id);
   } catch (error) { toast(error.message, "error"); }
   finally { setButtonLoading(button, false); }
 }

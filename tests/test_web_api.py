@@ -60,7 +60,7 @@ class WebApiTests(unittest.TestCase):
     def test_config_exposes_fixed_capacity(self):
         response = self.client.get("/api/config")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["version"], "5.2.0-task-center.beta.2")
+        self.assertEqual(response.json()["version"], "5.2.0")
         self.assertTrue(response.json()["features"]["task_pagination"])
         self.assertTrue(response.json()["features"]["usage_statistics"])
         limits = response.json()["limits"]

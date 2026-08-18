@@ -9,6 +9,5 @@ prompt_history.json
 task_registry.sqlite3
 task_registry.sqlite3-shm
 task_registry.sqlite3-wal
-demo_task_registry.sqlite3*
 runtime_uploads/
 .DS_Store
