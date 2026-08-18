@@ -124,7 +124,7 @@
         <div class="filter-row" id="taskFilters">
           <button class="filter active" data-status="">全部</button><button class="filter" data-status="running">运行中</button><button class="filter" data-status="queued">排队中</button><button class="filter" data-status="completed">已完成</button><button class="filter" data-status="failed">需处理</button>
         </div>
-        <div class="task-toolbar"><div class="filter-row media-filters" id="mediaFilters"><button class="filter active" data-media="">全部媒介</button><button class="filter" data-media="image">图片</button><button class="filter" data-media="video">视频</button></div><label class="archive-toggle"><input id="includeArchived" type="checkbox"><span>显示 90 天前已结束任务</span></label></div>
+        <div class="task-toolbar"><div class="filter-row media-filters" id="mediaFilters"><button class="filter active" data-media="">全部媒介</button><button class="filter" data-media="image">图片</button><button class="filter" data-media="video">视频</button></div><div class="task-list-options"><label class="page-size-select"><span>每页</span><select id="taskPageSize"><option value="10" selected>10 个任务</option><option value="20">20 个任务</option><option value="50">50 个任务</option></select></label><label class="archive-toggle"><input id="includeArchived" type="checkbox"><span>显示 90 天前已结束任务</span></label></div></div>
         <div class="task-list" id="taskList"></div>
         <div class="pagination" id="taskPagination"></div>
       </section>

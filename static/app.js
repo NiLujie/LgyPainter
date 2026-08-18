@@ -5,6 +5,7 @@ const state = {
   taskFilter: "",
   mediaFilter: "",
   taskPage: 1,
+  taskPageSize: 10,
   taskPagination: null,
   includeArchived: false,
   statsDays: 7,
@@ -160,7 +161,7 @@ async function loadBatches() {
   try {
     const params = new URLSearchParams();
     params.set("page", state.taskPage);
-    params.set("page_size", "20");
+    params.set("page_size", state.taskPageSize);
     if (state.taskFilter) params.set("status", state.taskFilter);
     if (state.mediaFilter) params.set("media_type", state.mediaFilter);
     if (state.includeArchived) params.set("include_archived", "true");
@@ -248,8 +249,18 @@ function renderLineChart(stats) {
   const max = Math.max(1, ...series.flatMap(item => [item.created, item.completed]));
   const width = 680, height = 210, padding = 24;
   const points = key => series.map((item, index) => [padding + index * (width - padding * 2) / Math.max(series.length - 1, 1), height - padding - item[key] / max * (height - padding * 2)]);
-  const path = values => values.map(([x, y], index) => index ? `L ${x.toFixed(1)} ${y.toFixed(1)}` : `M ${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
-  $("#statsLineChart").innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="任务与完成结果趋势"><path class="chart-grid" d="M ${padding} ${height - padding} H ${width - padding}"/><path class="chart-line created" d="${path(points("created"))}"/><path class="chart-line completed" d="${path(points("completed"))}"/></svg><div class="chart-legend"><span><i class="created"></i>创建任务</span><span><i class="completed"></i>完成结果</span><span>最高 ${max}</span></div>`;
+  const smoothPath = values => {
+    if (values.length < 2) return "";
+    let path = `M ${values[0][0].toFixed(1)} ${values[0][1].toFixed(1)}`;
+    for (let index = 1; index < values.length - 1; index += 1) {
+      const [x, y] = values[index];
+      const [nextX, nextY] = values[index + 1];
+      path += ` Q ${x.toFixed(1)} ${y.toFixed(1)} ${((x + nextX) / 2).toFixed(1)} ${((y + nextY) / 2).toFixed(1)}`;
+    }
+    const [lastX, lastY] = values[values.length - 1];
+    return `${path} Q ${lastX.toFixed(1)} ${lastY.toFixed(1)} ${lastX.toFixed(1)} ${lastY.toFixed(1)}`;
+  };
+  $("#statsLineChart").innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="任务与完成结果趋势"><path class="chart-grid" d="M ${padding} ${height - padding} H ${width - padding}"/><path class="chart-line created" d="${smoothPath(points("created"))}"/><path class="chart-line completed" d="${smoothPath(points("completed"))}"/></svg><div class="chart-legend"><span><i class="created"></i>创建任务</span><span><i class="completed"></i>完成结果</span><span>最高 ${max}</span></div>`;
 }
 
 function renderDonut(stats) {
@@ -390,6 +401,7 @@ function bindEvents() {
   $("#refreshButton").addEventListener("click", () => Promise.all([loadStatus(), loadBatches()]));
   $("#tasksRefresh").addEventListener("click", loadBatches); $("#systemRefresh").addEventListener("click", loadStatus);
   $("#includeArchived").addEventListener("change", event => { state.includeArchived = event.target.checked; state.taskPage = 1; loadBatches(); });
+  $("#taskPageSize").addEventListener("change", event => { state.taskPageSize = Number(event.target.value); state.taskPage = 1; loadBatches(); });
   $("#statsRange").addEventListener("click", event => { const button = event.target.closest("button[data-days]"); if (!button) return; $$("button", $("#statsRange")).forEach(item => item.classList.toggle("active", item === button)); state.statsDays = Number(button.dataset.days); loadStatistics(); });
   $("#backToTop").addEventListener("click", () => window.scrollTo({top:0, behavior:"smooth"}));
   window.addEventListener("scroll", () => $("#backToTop").classList.toggle("visible", window.scrollY > 420));
