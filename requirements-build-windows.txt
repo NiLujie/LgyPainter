@@ -1,0 +1,4 @@
+-r requirements-desktop.txt
+
+# 仅用于 Windows 构建机，不是桌面程序运行时依赖。
+pyinstaller>=6.0

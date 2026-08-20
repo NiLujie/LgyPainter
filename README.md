@@ -180,6 +180,27 @@ python desktop_launcher.py
 python desktop_launcher.py --configure
 ```
 
+### 构建 Windows 安装程序
+
+Windows 安装包必须在 Windows 上构建，不能由 macOS 交叉生成。请在一台 Windows 11 x64 机器上完成以下一次性准备：
+
+1. 安装 64 位 Python 3.10 或更高版本，并勾选加入 `PATH`。
+2. 安装 [Inno Setup 6](https://jrsoftware.org/isinfo.php)。
+3. 将本项目完整复制到 Windows 本地磁盘后，在项目根目录打开 PowerShell，执行：
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\scripts\build_windows.ps1
+```
+
+脚本会创建隔离的构建虚拟环境、安装依赖、运行自动化测试、用 PyInstaller 生成桌面程序，再用 Inno Setup 生成当前用户安装包。最终文件固定在：
+
+```text
+release\windows\LgyPainter-Desktop-Setup-desktop-v1.0.0-beta.1.exe
+```
+
+安装程序不会要求管理员权限，程序安装到 `%LOCALAPPDATA%\Programs\LgyPainter`；用户数据始终留在 `%LOCALAPPDATA%\LgyPainter`，卸载程序不会删除其中的 Key、任务记录和生成结果。
+
 ## 使用说明
 
 ### 图片创作
