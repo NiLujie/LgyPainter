@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import shutil
+import subprocess
 import sys
 import uuid
 from contextlib import asynccontextmanager
@@ -32,7 +33,7 @@ from config import (
     APP_ACCESS_TOKEN, APP_HOST, APP_PORT, BATCH_GENERATION_CONCURRENCY,
     DEFAULT_OUTPUT_DIR, DEFAULT_VIDEO_OUTPUT_DIR, MAX_ACTIVE_BATCHES,
     MAX_IMAGES_PER_BATCH, MAX_VIDEOS_PER_BATCH, MODEL_SIZES, TASK_DB_FILE,
-    UPLOAD_DIR, VIDEO_GENERATION_CONCURRENCY,
+    UPLOAD_DIR, VIDEO_GENERATION_CONCURRENCY, ENABLE_REVEAL_OUTPUT_DIR,
 )
 from image_utils import PROMPT_FILE_EXTS, parse_prompt_file
 from video_models import build_video_payload, public_video_models
@@ -120,6 +121,19 @@ class VideoBatchCreate(BaseModel):
         return self
 
 
+class ResubmitCreate(BaseModel):
+    """从失败子任务创建新批次的可编辑参数。"""
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(default="", max_length=80)
+    model: str
+    size: str
+    count_per_item: int = Field(default=1, ge=1, le=1000)
+    seconds: int | None = Field(default=None, ge=1, le=60)
+    resolution: str = ""
+    generate_audio: bool | None = None
+
+
 def _build_items(payload: BatchCreate) -> list[dict]:
     items: list[dict] = []
     if payload.kind == "prompt_batch":
@@ -189,6 +203,8 @@ def get_config():
         "features": {
             "video_generation": True, "prompt_file_upload": True,
             "task_pagination": True, "usage_statistics": True,
+            "reconfigured_resubmit": True,
+            "reveal_output_directory": _can_reveal_output_directory(),
         },
         "limits": {
             "max_active_batches": MAX_ACTIVE_BATCHES,
@@ -232,6 +248,34 @@ def _output_directory(root: Path, task_name: str, batch_id: str) -> str:
     safe_name = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", task_name)
     safe_name = re.sub(r"\s+", " ", safe_name).strip(" ._")[:48]
     return str(root / f"{safe_name or batch_id}_{batch_id[-8:]}")
+
+
+def _managed_output_directory(output_dir: str) -> Path | None:
+    candidate = Path(output_dir).resolve()
+    roots = (OUTPUT_ROOT.resolve(), VIDEO_OUTPUT_ROOT.resolve())
+    if any(candidate != root and root in candidate.parents for root in roots):
+        return candidate
+    return None
+
+
+def _can_reveal_output_directory() -> bool:
+    return sys.platform == "win32" and ENABLE_REVEAL_OUTPUT_DIR
+
+
+def _retry_title(source_title: str, requested_title: str) -> str:
+    return (requested_title.strip() or f"{source_title} · 重试")[:80]
+
+
+def _failed_source_items(batch: dict) -> list[dict]:
+    items = [item for item in batch.get("items", []) if item["status"] in {"failed", "cancelled"}]
+    if not items:
+        raise HTTPException(status_code=409, detail="没有可重新提交的失败或已停止任务")
+    legacy_fields = ("reference_mode", "reference_videos", "reference_audios")
+    if any(item.get("references") for item in batch.get("items", [])) or any(
+        (batch.get("request") or {}).get(field) for field in legacy_fields
+    ):
+        raise HTTPException(status_code=409, detail="当前版本已取消参考素材，请创建新的纯文本任务")
+    return items
 
 
 @app.post("/api/batches", dependencies=[Depends(require_access)])
@@ -289,9 +333,8 @@ def get_batch(batch_id: str, page: int = 1, page_size: int = 24):
 
 def _remove_batch_output(output_dir: str) -> None:
     """只清理受应用管理的结果目录，避免历史数据污染造成越界删除。"""
-    candidate = Path(output_dir).resolve()
-    roots = (OUTPUT_ROOT.resolve(), VIDEO_OUTPUT_ROOT.resolve())
-    if any(candidate != root and root in candidate.parents for root in roots):
+    candidate = _managed_output_directory(output_dir)
+    if candidate:
         shutil.rmtree(candidate, ignore_errors=True)
 
 
@@ -305,6 +348,26 @@ def delete_batch(batch_id: str):
         raise HTTPException(status_code=404, detail="批次不存在")
     _remove_batch_output(batch["output_dir"])
     return {"ok": True, "message": "任务及本地结果已删除"}
+
+
+@app.post("/api/batches/{batch_id}/reveal-output", dependencies=[Depends(require_access)])
+def reveal_output_directory(batch_id: str):
+    if not _can_reveal_output_directory():
+        raise HTTPException(status_code=409, detail="打开结果文件夹仅在启用该功能的 Windows 本机服务中可用")
+    batch = store.get_batch(batch_id)
+    if not batch:
+        raise HTTPException(status_code=404, detail="批次不存在")
+    output_dir = _managed_output_directory(batch["output_dir"])
+    if not output_dir:
+        raise HTTPException(status_code=403, detail="结果目录不在应用管理范围内")
+    if not output_dir.is_dir():
+        raise HTTPException(status_code=404, detail="结果目录尚未创建，请等待任务开始生成")
+    try:
+        subprocess.Popen(["explorer.exe", str(output_dir)])
+    except OSError as exc:
+        logger.warning("无法打开结果目录 %s: %s", output_dir, exc)
+        raise HTTPException(status_code=500, detail="无法启动 Windows 文件资源管理器") from exc
+    return {"ok": True, "message": "已在文件资源管理器中打开结果目录"}
 
 
 @app.get("/api/statistics", dependencies=[Depends(require_access)])
@@ -344,6 +407,72 @@ def retry_batch(batch_id: str):
         raise HTTPException(status_code=409, detail="没有可重试的失败或取消任务")
     manager.submit(batch_id)
     return {"ok": True, "retried": count}
+
+
+@app.post("/api/batches/{batch_id}/resubmit", dependencies=[Depends(require_access)])
+def resubmit_failed_items(batch_id: str, payload: ResubmitCreate):
+    source = store.get_batch(batch_id, include_items=True)
+    if not source:
+        raise HTTPException(status_code=404, detail="批次不存在")
+    source_items = _failed_source_items(source)
+    title = _retry_title(source["title"], payload.title)
+    source_meta = {
+        "source_batch_id": source["id"],
+        "source_item_ids": [item["id"] for item in source_items],
+        "retry_mode": "reconfigured",
+    }
+
+    if source["media_type"] == "image":
+        # 复用既有图片模型与尺寸校验，同时保留失败项中相同 Prompt 的独立次数。
+        try:
+            BatchCreate(kind="prompt_batch", model=payload.model, size=payload.size,
+                        prompts=[item["prompt"] for item in source_items])
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        items = [
+            {"prompt": item["prompt"]}
+            for item in source_items for _ in range(payload.count_per_item)
+        ]
+        if len(items) > MAX_IMAGES_PER_BATCH:
+            raise HTTPException(status_code=400, detail=f"单批次最多生成 {MAX_IMAGES_PER_BATCH} 张，当前为 {len(items)} 张")
+        placeholder_dir = str(OUTPUT_ROOT / f"pending_{uuid.uuid4().hex[:8]}")
+        real_id = store.create_batch(
+            "retry", title, payload.model, payload.size, placeholder_dir, items,
+            request=source_meta,
+        )
+        store.set_output_dir(real_id, _output_directory(OUTPUT_ROOT, title, real_id))
+    else:
+        if payload.seconds is None:
+            raise HTTPException(status_code=400, detail="视频重新提交需要指定时长")
+        try:
+            validated = build_video_payload(
+                model=payload.model, prompt=source_items[0]["prompt"],
+                seconds=payload.seconds, size=payload.size,
+                resolution=payload.resolution, generate_audio=payload.generate_audio,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        options = {
+            "seconds": payload.seconds,
+            "size": validated["size"],
+            "resolution": payload.resolution.strip(),
+            "generate_audio": payload.generate_audio,
+        }
+        items = [
+            {"prompt": item["prompt"], "options": options}
+            for item in source_items for _ in range(payload.count_per_item)
+        ]
+        if len(items) > MAX_VIDEOS_PER_BATCH:
+            raise HTTPException(status_code=400, detail=f"单批次最多生成 {MAX_VIDEOS_PER_BATCH} 个视频，当前为 {len(items)} 个")
+        placeholder_dir = str(VIDEO_OUTPUT_ROOT / f"pending_{uuid.uuid4().hex[:8]}")
+        real_id = store.create_batch(
+            "retry", title, payload.model, validated["size"], placeholder_dir, items,
+            media_type="video", request={**options, **source_meta},
+        )
+        store.set_output_dir(real_id, _output_directory(VIDEO_OUTPUT_ROOT, title, real_id))
+
+    manager.submit(real_id)
+    return store.get_batch(real_id)
 
 
 def main() -> None:

@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from fastapi import HTTPException
@@ -134,6 +135,76 @@ class WebApiTests(unittest.TestCase):
             "prompts": ["a second product still life"],
         }).json()
         self.assertTrue(unnamed["output_dir"].endswith(unnamed["id"]))
+
+    def test_resubmit_creates_a_new_image_batch_from_failed_items(self):
+        source_id = self.store.create_batch(
+            "prompt_batch", "概念图", "gpt-image-2", "1024x1024", self.tmp.name,
+            [{"prompt": "same prompt"}, {"prompt": "same prompt"}, {"prompt": "success"}],
+        )
+        items = self.store.list_items(source_id)
+        for item in items[:2]:
+            self.store.set_item_running(item["id"])
+            self.store.finish_item(item["id"], "failed", error="provider error")
+        self.store.set_item_running(items[2]["id"])
+        self.store.finish_item(items[2]["id"], "succeeded", ["success.png"])
+        self.store.refresh_counts(source_id)
+        self.store.set_batch_status(source_id, "partial")
+
+        response = self.client.post(f"/api/batches/{source_id}/resubmit", json={
+            "title": "概念图 · 重试", "model": "gpt-image-2-special",
+            "size": "1024x1024", "count_per_item": 2,
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        created = response.json()
+        self.assertNotEqual(created["id"], source_id)
+        self.assertEqual(created["total"], 4)
+        self.assertEqual(created["request"]["source_batch_id"], source_id)
+        self.assertEqual(len(created["request"]["source_item_ids"]), 2)
+        self.assertEqual(
+            [item["prompt"] for item in self.store.list_items(created["id"])],
+            ["same prompt", "same prompt", "same prompt", "same prompt"],
+        )
+
+    def test_resubmit_video_uses_new_parameters_and_records_source(self):
+        source_id = self.store.create_batch(
+            "video", "原视频", "sora-2", "16:9", self.tmp.name,
+            [{"prompt": "a night city", "options": {"seconds": 4, "size": "16:9"}}],
+            media_type="video", request={"seconds": 4, "size": "16:9"},
+        )
+        item = self.store.list_items(source_id)[0]
+        self.store.set_item_running(item["id"])
+        self.store.finish_item(item["id"], "failed", error="provider error")
+        self.store.refresh_counts(source_id)
+        self.store.set_batch_status(source_id, "failed")
+
+        response = self.client.post(f"/api/batches/{source_id}/resubmit", json={
+            "model": "sd-2.0-special", "size": "9:16", "seconds": 7,
+            "resolution": "1080p", "generate_audio": True, "count_per_item": 1,
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        created = response.json()
+        self.assertEqual(created["media_type"], "video")
+        self.assertEqual(created["request"]["source_batch_id"], source_id)
+        self.assertEqual(created["request"]["resolution"], "1080p")
+        self.assertTrue(created["request"]["generate_audio"])
+
+    def test_reveal_output_directory_is_windows_only_and_root_limited(self):
+        output_root = Path(self.tmp.name) / "images"
+        video_root = Path(self.tmp.name) / "videos"
+        target = output_root / "task-output"
+        target.mkdir(parents=True)
+        batch_id = self.store.create_batch(
+            "quick", "local output", "gpt-image-2", "1024x1024", str(target),
+            [{"prompt": "one"}],
+        )
+        with patch.object(web_app, "OUTPUT_ROOT", output_root), \
+             patch.object(web_app, "VIDEO_OUTPUT_ROOT", video_root), \
+             patch.object(web_app, "ENABLE_REVEAL_OUTPUT_DIR", True), \
+             patch.object(web_app.sys, "platform", "win32"), \
+             patch.object(web_app.subprocess, "Popen") as popen:
+            response = self.client.post(f"/api/batches/{batch_id}/reveal-output")
+        self.assertEqual(response.status_code, 200, response.text)
+        popen.assert_called_once_with(["explorer.exe", str(target.resolve())])
 
     def test_create_seedance_video_batch(self):
         response = self.client.post("/api/video-batches", json={

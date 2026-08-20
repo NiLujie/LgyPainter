@@ -204,18 +204,93 @@ async function openBatch(batchId, page = 1) {
     const canCancel = ["queued","running"].includes(batch.status);
     const canRetry = batch.failed || batch.cancelled;
     const canDelete = !canCancel;
+    const sourceBatchId = batch.request?.source_batch_id;
+    const revealEnabled = Boolean(state.config?.features?.reveal_output_directory);
     $("#drawerContent").innerHTML = `
       <div class="drawer-summary"><div><strong>${batch.total}</strong><span>总任务</span></div><div><strong>${batch.succeeded}</strong><span>已成功</span></div><div><strong>${batch.failed}</strong><span>失败</span></div><div><strong>${batch.cancelled}</strong><span>已停止</span></div></div>
-      <div class="drawer-actions">${canCancel ? `<button class="secondary-button" id="cancelBatch">停止未提交任务</button>` : ""}${canRetry ? `<button class="primary-button" id="retryBatch"><span>重试失败项</span><b>↻</b></button>` : ""}${canDelete ? `<button class="danger-button" id="deleteBatch">删除任务</button>` : ""}</div>
+      ${sourceBatchId ? `<div class="source-task"><span>来源任务</span><button class="text-button" id="openSourceBatch">${escapeHtml(sourceBatchId)}</button></div>` : ""}
+      <div class="drawer-actions drawer-utilities">${revealEnabled ? `<button class="secondary-button" id="revealOutput">打开结果文件夹</button>` : ""}<button class="secondary-button" id="copyOutputPath">复制输出路径</button></div>
+      <div class="drawer-actions">${canCancel ? `<button class="secondary-button" id="cancelBatch">停止未提交任务</button>` : ""}${canRetry ? `<button class="secondary-button" id="retryBatch">原参数快速重试</button><button class="primary-button" id="resubmitBatch"><span>以新参数重新提交</span><b>↻</b></button>` : ""}${canDelete ? `<button class="danger-button" id="deleteBatch">删除任务</button>` : ""}</div>
+      <div id="retryEditorMount"></div>
       <div class="item-grid">${batch.items.map(item => itemCard(item, batch.media_type)).join("")}</div><div class="pagination drawer-pagination" id="itemPagination"></div>`;
     if (canCancel) $("#cancelBatch").addEventListener("click", () => batchAction(batchId, "cancel"));
     if (canRetry) $("#retryBatch").addEventListener("click", () => batchAction(batchId, "retry"));
+    if (canRetry) $("#resubmitBatch").addEventListener("click", () => showRetryEditor(batch));
     if (canDelete) $("#deleteBatch").addEventListener("click", () => deleteBatch(batch));
+    if (revealEnabled) $("#revealOutput").addEventListener("click", () => revealOutput(batch.id));
+    $("#copyOutputPath").addEventListener("click", () => copyText(batch.output_dir, "输出路径已复制"));
+    if (sourceBatchId) $("#openSourceBatch").addEventListener("click", () => openBatch(sourceBatchId));
     $$('[data-preview-src]', $("#drawerContent")).forEach(button => button.addEventListener("click", () => openPreview(button.dataset.previewSrc, button.dataset.previewType)));
     $$("[data-copy-prompt]", $("#drawerContent")).forEach(button => button.addEventListener("click", () => copyPrompt(button.dataset.copyPrompt)));
     renderPagination($("#itemPagination"), batch.items_pagination, nextPage => openBatch(batchId, nextPage));
     $("#taskDrawer").classList.add("open"); $("#drawerBackdrop").classList.add("open"); $("#taskDrawer").setAttribute("aria-hidden", "false");
   } catch (error) { toast(error.message, "error"); }
+}
+
+function optionList(values, selected) {
+  return values.map(value => `<option value="${escapeHtml(value)}" ${String(value) === String(selected) ? "selected" : ""}>${escapeHtml(value)}</option>`).join("");
+}
+
+function retryEditorMarkup(batch) {
+  const failedCount = batch.failed + batch.cancelled;
+  const title = `${batch.title} · 重试`.slice(0, 80);
+  if (batch.media_type === "video") {
+    const modelOptions = Object.entries(state.config.video_models).map(([key, value]) => `<option value="${escapeHtml(key)}" ${key === batch.model ? "selected" : ""}>${escapeHtml(value.label)}</option>`).join("");
+    return `<form class="retry-editor" id="retryEditor"><div class="panel-head"><div><span class="step warm">重提</span><h3>以新参数重新提交</h3></div><span class="muted">${failedCount} 个失败/已停止项</span></div><label class="field"><span>新任务名称</span><input id="retryTitle" maxlength="80" value="${escapeHtml(title)}"></label><label class="field"><span>模型</span><select id="retryModel">${modelOptions}</select></label><div id="retryVideoFields"></div><label class="field"><span>每个失败项生成</span><div class="number-suffix"><input id="retryCount" type="number" min="1" max="50" value="1"><span>个</span></div></label><button class="primary-button" type="submit"><span>创建新的重提任务</span><b>→</b></button></form>`;
+  }
+  const imageFields = `<div class="field-row two"><label class="field"><span>模型</span><select id="retryModel">${optionList(Object.keys(state.config.models), batch.model)}</select></label><label class="field"><span>画布尺寸</span><select id="retrySize"></select></label></div>`;
+  return `<form class="retry-editor" id="retryEditor"><div class="panel-head"><div><span class="step warm">重提</span><h3>以新参数重新提交</h3></div><span class="muted">${failedCount} 个失败/已停止项</span></div><label class="field"><span>新任务名称</span><input id="retryTitle" maxlength="80" value="${escapeHtml(title)}"></label>${imageFields}<label class="field"><span>每个失败项生成</span><div class="number-suffix"><input id="retryCount" type="number" min="1" max="1000" value="1"><span>张</span></div></label><button class="primary-button" type="submit"><span>创建新的重提任务</span><b>→</b></button></form>`;
+}
+
+function refreshRetryImageSizes(preferred) {
+  const sizes = state.config.models[$("#retryModel").value] || [];
+  $("#retrySize").innerHTML = optionList(sizes, sizes.includes(preferred) ? preferred : sizes[0]);
+}
+
+function refreshRetryVideoFields(batch) {
+  const capability = state.config.video_models[$("#retryModel").value];
+  const request = batch.request || {};
+  const seconds = Array.isArray(capability.seconds) ? capability.seconds : Array.from({length: capability.seconds.max - capability.seconds.min + 1}, (_, index) => capability.seconds.min + index);
+  const resolution = capability.resolutions || [];
+  const size = capability.sizes.includes(request.size || batch.size) ? (request.size || batch.size) : capability.sizes[0];
+  const duration = seconds.includes(request.seconds) ? request.seconds : seconds[0];
+  const resolutionValue = resolution.includes(request.resolution) ? request.resolution : resolution[0];
+  $("#retryVideoFields").innerHTML = `<div class="field-row two"><label class="field"><span>时长</span><select id="retrySeconds">${optionList(seconds, duration)}</select></label><label class="field"><span>画面尺寸</span><select id="retrySize">${optionList(capability.sizes, size)}</select></label></div>${resolution.length ? `<label class="field"><span>分辨率</span><select id="retryResolution">${optionList(resolution, resolutionValue)}</select></label>` : ""}${capability.family === "seedance2" ? `<label class="field toggle-field"><span>生成音频</span><span class="toggle-line"><input id="retryGenerateAudio" type="checkbox" ${request.generate_audio ? "checked" : ""}><b>随视频生成音频</b></span></label>` : ""}`;
+}
+
+function showRetryEditor(batch) {
+  $("#retryEditorMount").innerHTML = retryEditorMarkup(batch);
+  if (batch.media_type === "image") {
+    refreshRetryImageSizes(batch.size);
+    $("#retryModel").addEventListener("change", () => refreshRetryImageSizes(batch.size));
+  } else {
+    refreshRetryVideoFields(batch);
+    $("#retryModel").addEventListener("change", () => refreshRetryVideoFields(batch));
+  }
+  $("#retryEditor").addEventListener("submit", event => submitResubmit(event, batch));
+  $("#retryEditor").scrollIntoView({behavior:"smooth", block:"nearest"});
+}
+
+async function submitResubmit(event, batch) {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector("button[type=submit]");
+  setButtonLoading(button, true, "正在创建重提任务…");
+  try {
+    const payload = {title:$("#retryTitle").value.trim(), model:$("#retryModel").value, size:$("#retrySize").value, count_per_item:Number($("#retryCount").value)};
+    if (batch.media_type === "video") {
+      payload.seconds = Number($("#retrySeconds").value);
+      payload.resolution = $("#retryResolution")?.value || "";
+      payload.generate_audio = $("#retryGenerateAudio")?.checked || false;
+    }
+    const created = await api(`/api/batches/${batch.id}/resubmit`, {method:"POST", body:JSON.stringify(payload)});
+    toast(`已创建重提任务：${created.total} 项`, "success"); closeDrawer(); await loadBatches();
+  } catch (error) { toast(error.message, "error"); }
+  finally { setButtonLoading(button, false); }
+}
+
+async function revealOutput(batchId) {
+  try { const result = await api(`/api/batches/${batchId}/reveal-output`, {method:"POST"}); toast(result.message, "success"); }
+  catch (error) { toast(error.message, "error"); }
 }
 
 async function deleteBatch(batch) {
@@ -363,14 +438,16 @@ function openPreview(src, type) {
 
 function closePreview() { $("#previewModal").classList.remove("open"); $("#previewModal").setAttribute("aria-hidden", "true"); $("#previewContent").innerHTML = ""; }
 
-async function copyPrompt(prompt) {
+async function copyText(text, successMessage = "已复制") {
   try {
-    await navigator.clipboard.writeText(prompt);
+    await navigator.clipboard.writeText(text);
   } catch {
-    const fallback = document.createElement("textarea"); fallback.value = prompt; document.body.append(fallback); fallback.select(); document.execCommand("copy"); fallback.remove();
+    const fallback = document.createElement("textarea"); fallback.value = text; document.body.append(fallback); fallback.select(); document.execCommand("copy"); fallback.remove();
   }
-  toast("Prompt 已复制", "success");
+  toast(successMessage, "success");
 }
+
+function copyPrompt(prompt) { return copyText(prompt, "Prompt 已复制"); }
 
 function imagePrompts() {
   return [...new Set($("#batchPrompts").value.split("\n").map(line => line.trim()).filter(Boolean))];
