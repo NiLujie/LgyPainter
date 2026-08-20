@@ -1,0 +1,46 @@
+LgyPainter v5.3.0 两阶段改动文件清单
+生成日期：2026-08-20
+
+说明：以下路径均相对于项目根目录。
+
+第一阶段：创作工作流优化
+提交：14789f7 feat: streamline creation workflow
+
+- README.md
+  v5.3.0 版本记录与第一阶段功能说明。
+- app.py
+  任务名称输出目录、版本信息与相关接口逻辑。
+- static/app.js
+  统一 Prompt 输入、结果预览、复制 Prompt。
+- static/index.html
+  统一图片和视频创作页面、预览弹层结构。
+- static/styles.css
+  结果预览与 Prompt 操作按钮样式。
+- tests/test_web_api.py
+  输出目录命名与版本接口测试。
+
+第二阶段：失败项重新提交与结果定位
+提交：dc578c2 feat: add configurable failed task resubmission
+
+- README.md
+  第二阶段功能说明。
+- app.py
+  Windows 结果目录定位、失败/停止项的新参数重提、来源任务记录。
+- config.py
+  ENABLE_REVEAL_OUTPUT_DIR 配置开关。
+- static/app.js
+  任务详情操作区、来源任务跳转、重提参数面板和提交逻辑。
+- static/styles.css
+  来源任务、工具操作和重提参数面板样式。
+- tests/test_web_api.py
+  图片/视频重提、来源记录与 Windows Explorer 调用模拟测试。
+
+两个阶段的合并文件列表
+
+- README.md
+- app.py
+- config.py
+- static/app.js
+- static/index.html
+- static/styles.css
+- tests/test_web_api.py
