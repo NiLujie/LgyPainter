@@ -150,6 +150,36 @@ python app.py
 
 浏览器访问 [http://127.0.0.1:9527](http://127.0.0.1:9527)。停止服务时，在终端按 `Control + C`。
 
+## Windows 桌面版（Beta，封装准备中）
+
+桌面版保留现有工作台界面，但会在独立窗口中运行，不要求用户手动打开浏览器。当前开发版本号为 `desktop-v1.0.0-beta.1`，目标为 Windows 11 x64、当前用户安装；正式安装包将在桌面版验证后提供。
+
+从源码体验桌面运行时：
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements-desktop.txt
+python desktop_launcher.py
+```
+
+首次启动会打开一个简洁的配置窗口。每行填入一个 API Key（最多 10 个）并保存后，应用才会启动。配置与运行数据独立保存在：
+
+```text
+%LOCALAPPDATA%\LgyPainter\
+├── config.yaml             # API Key 与并发配置
+├── task_registry.sqlite3   # 任务记录
+└── outputs\                # 图片与视频结果
+```
+
+`config.yaml` 以明文保存 API Key，仅适合受信任的当前 Windows 用户环境；请勿把该文件分享或提交至 Git。将来使用安装包时仍会沿用这个数据目录，因此更新程序不会覆盖已有 Key、任务记录和结果文件。
+
+需要调整 Key 时，可再次运行：
+
+```powershell
+python desktop_launcher.py --configure
+```
+
 ## 使用说明
 
 ### 图片创作

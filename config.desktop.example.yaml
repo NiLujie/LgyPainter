@@ -1,0 +1,14 @@
+# LgyPainter Desktop 配置示例。
+# 实际文件会在首次启动后创建在 %LOCALAPPDATA%\\LgyPainter\\config.yaml。
+api:
+  keys:
+    - "在这里填入第一个 API Key"
+    - "可选：在这里填入第二个 API Key"
+
+runtime:
+  # 当前产品约束：最多两个批次同时运行。
+  max_active_batches: 2
+  # 单个图像批次最大 5 路并发；10 Key 时也建议从 5 开始。
+  image_concurrency: 5
+  # 视频任务通常耗时更长，默认采用较低并发。
+  video_concurrency: 2

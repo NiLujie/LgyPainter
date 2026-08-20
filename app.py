@@ -34,6 +34,7 @@ from config import (
     DEFAULT_OUTPUT_DIR, DEFAULT_VIDEO_OUTPUT_DIR, MAX_ACTIVE_BATCHES,
     MAX_IMAGES_PER_BATCH, MAX_VIDEOS_PER_BATCH, MODEL_SIZES, TASK_DB_FILE,
     UPLOAD_DIR, VIDEO_GENERATION_CONCURRENCY, ENABLE_REVEAL_OUTPUT_DIR,
+    DESKTOP_MODE, DESKTOP_VERSION,
 )
 from image_utils import PROMPT_FILE_EXTS, parse_prompt_file
 from video_models import build_video_payload, public_video_models
@@ -66,7 +67,9 @@ async def lifespan(_app: FastAPI):
     manager.shutdown()
 
 
-app = FastAPI(title="LgyPainter", version="5.3.0", lifespan=lifespan)
+APP_VERSION = DESKTOP_VERSION if DESKTOP_MODE else "5.3.0"
+APP_NAME = "LgyPainter Desktop" if DESKTOP_MODE else "LgyPainter"
+app = FastAPI(title=APP_NAME, version=APP_VERSION, lifespan=lifespan)
 app.mount("/assets", StaticFiles(directory=STATIC_DIR), name="assets")
 app.mount("/generated", StaticFiles(directory=OUTPUT_ROOT), name="generated")
 app.mount("/generated-videos", StaticFiles(directory=VIDEO_OUTPUT_ROOT), name="generated-videos")
@@ -195,8 +198,8 @@ def index():
 @app.get("/api/config")
 def get_config():
     return {
-        "app_name": "LgyPainter",
-        "version": "5.3.0",
+        "app_name": APP_NAME,
+        "version": APP_VERSION,
         "models": MODEL_SIZES,
         "video_models": public_video_models(),
         "auth_required": bool(APP_ACCESS_TOKEN),
@@ -205,6 +208,7 @@ def get_config():
             "task_pagination": True, "usage_statistics": True,
             "reconfigured_resubmit": True,
             "reveal_output_directory": _can_reveal_output_directory(),
+            "desktop_mode": DESKTOP_MODE,
         },
         "limits": {
             "max_active_batches": MAX_ACTIVE_BATCHES,

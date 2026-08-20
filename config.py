@@ -50,10 +50,14 @@ MODEL_SIZES: dict[str, list[str]] = {
 }
 
 # ---- 本地存储 ----
-DEFAULT_OUTPUT_DIR = "generated_images"
-DEFAULT_VIDEO_OUTPUT_DIR = "generated_videos"
+DEFAULT_OUTPUT_DIR = os.getenv("DEFAULT_OUTPUT_DIR", "generated_images")
+DEFAULT_VIDEO_OUTPUT_DIR = os.getenv("DEFAULT_VIDEO_OUTPUT_DIR", "generated_videos")
 TASK_DB_FILE = os.getenv("TASK_DB_FILE", "task_registry.sqlite3")
 UPLOAD_DIR = os.getenv("UPLOAD_DIR", "runtime_uploads")
+
+# 桌面启动器会在导入本模块前将 YAML 配置转换为环境变量。
+DESKTOP_MODE = os.getenv("LGP_DESKTOP_MODE", "").strip() == "1"
+DESKTOP_VERSION = os.getenv("LGP_DESKTOP_VERSION", "desktop-v1.0.0-beta.1").strip()
 
 # ---- 轮询设置 ----
 POLL_MAX_RETRIES = 120
