@@ -60,7 +60,7 @@ class WebApiTests(unittest.TestCase):
     def test_config_exposes_fixed_capacity(self):
         response = self.client.get("/api/config")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["version"], "5.2.0")
+        self.assertEqual(response.json()["version"], "5.3.0")
         self.assertTrue(response.json()["features"]["task_pagination"])
         self.assertTrue(response.json()["features"]["usage_statistics"])
         limits = response.json()["limits"]
@@ -113,6 +113,27 @@ class WebApiTests(unittest.TestCase):
         stored = self.store.get_batch(batch["id"], include_items=True)
         self.assertEqual(stored["status"], "cancelled")
         self.assertTrue(all(item["status"] == "cancelled" for item in stored["items"]))
+
+    def test_custom_task_name_is_used_for_output_directory(self):
+        response = self.client.post("/api/batches", json={
+            "kind": "prompt_batch",
+            "title": "秋季 / 产品概念图",
+            "model": "gpt-image-2",
+            "size": "1024x1024",
+            "prompts": ["a warm product still life"],
+        })
+        self.assertEqual(response.status_code, 200)
+        batch = response.json()
+        self.assertIn("秋季 产品概念图", batch["output_dir"])
+        self.assertTrue(batch["output_dir"].endswith(batch["id"][-8:]))
+
+        unnamed = self.client.post("/api/batches", json={
+            "kind": "prompt_batch",
+            "model": "gpt-image-2",
+            "size": "1024x1024",
+            "prompts": ["a second product still life"],
+        }).json()
+        self.assertTrue(unnamed["output_dir"].endswith(unnamed["id"]))
 
     def test_create_seedance_video_batch(self):
         response = self.client.post("/api/video-batches", json={

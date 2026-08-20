@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shutil
 import sys
 import uuid
@@ -64,7 +65,7 @@ async def lifespan(_app: FastAPI):
     manager.shutdown()
 
 
-app = FastAPI(title="LgyPainter", version="5.2.0", lifespan=lifespan)
+app = FastAPI(title="LgyPainter", version="5.3.0", lifespan=lifespan)
 app.mount("/assets", StaticFiles(directory=STATIC_DIR), name="assets")
 app.mount("/generated", StaticFiles(directory=OUTPUT_ROOT), name="generated")
 app.mount("/generated-videos", StaticFiles(directory=VIDEO_OUTPUT_ROOT), name="generated-videos")
@@ -181,7 +182,7 @@ def index():
 def get_config():
     return {
         "app_name": "LgyPainter",
-        "version": "5.2.0",
+        "version": "5.3.0",
         "models": MODEL_SIZES,
         "video_models": public_video_models(),
         "auth_required": bool(APP_ACCESS_TOKEN),
@@ -224,10 +225,20 @@ async def upload_prompts(file: UploadFile = File(...)):
     return {"prompts": prompts, "count": len(prompts)}
 
 
+def _output_directory(root: Path, task_name: str, batch_id: str) -> str:
+    """为用户命名的任务创建可跨平台使用且不会冲突的结果目录。"""
+    if not task_name:
+        return str(root / batch_id)
+    safe_name = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", task_name)
+    safe_name = re.sub(r"\s+", " ", safe_name).strip(" ._")[:48]
+    return str(root / f"{safe_name or batch_id}_{batch_id[-8:]}")
+
+
 @app.post("/api/batches", dependencies=[Depends(require_access)])
 def create_batch(payload: BatchCreate):
     items = _build_items(payload)
-    title = payload.title.strip() or {
+    task_name = payload.title.strip()
+    title = task_name or {
         "quick": "快速生成",
         "prompt_batch": "批量 Prompt",
     }[payload.kind]
@@ -236,7 +247,7 @@ def create_batch(payload: BatchCreate):
     # Store 生成最终 ID 后，再使用该 ID 对应的独立目录。
     real_id = store.create_batch(
         payload.kind, title, payload.model, payload.size, output_dir, items)
-    real_output = str(OUTPUT_ROOT / real_id)
+    real_output = _output_directory(OUTPUT_ROOT, task_name, real_id)
     store.set_output_dir(real_id, real_output)
     manager.submit(real_id)
     return store.get_batch(real_id)
@@ -248,14 +259,15 @@ def create_video_batch(payload: VideoBatchCreate):
         items, options = _build_video_items(payload)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    title = payload.title.strip() or (
+    task_name = payload.title.strip()
+    title = task_name or (
         "批量视频" if len({item["prompt"] for item in items}) > 1 else "视频生成")
     placeholder_dir = str(VIDEO_OUTPUT_ROOT / f"pending_{uuid.uuid4().hex[:8]}")
     real_id = store.create_batch(
         "video", title, payload.model, options["size"],
         placeholder_dir, items, media_type="video", request=options,
     )
-    store.set_output_dir(real_id, str(VIDEO_OUTPUT_ROOT / real_id))
+    store.set_output_dir(real_id, _output_directory(VIDEO_OUTPUT_ROOT, task_name, real_id))
     manager.submit(real_id)
     return store.get_batch(real_id)
 

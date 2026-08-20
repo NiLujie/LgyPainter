@@ -46,26 +46,15 @@
 
       <section class="view active" id="view-create">
         <div class="utility-bar">
-          <div class="utility-copy"><strong>图片任务</strong><span>单条或批量 Prompt 均由 Key 池自动调度</span></div>
+          <div class="utility-copy"><strong>图片任务</strong><span>每行一条 Prompt；只填一行即可生成单个创意</span></div>
           <div class="utility-count"><strong id="imageEstimate">1</strong><span>预计生成</span></div>
         </div>
-        <div class="batch-mode-switch" id="imageModeSwitch"><button class="active" type="button" data-image-mode="single">单条 Prompt</button><button type="button" data-image-mode="batch">Prompt 批量</button></div>
         <form class="panel video-form" id="imageForm">
           <div class="video-layout">
             <div>
               <div class="panel-head"><div><span class="step">01</span><h3>描述你的画面</h3></div><span class="muted" id="imagePromptSummary">必填</span></div>
-              <label class="field prompt-field" data-image-prompt="single">
-                <span>图片 Prompt</span>
-                <textarea id="quickPrompt" rows="10" maxlength="20000" placeholder="例如：一只戴着飞行员护目镜的橘猫，驾驶复古双翼飞机穿过云海，电影级光影，细节丰富……"></textarea>
-                <small><span id="quickPromptCount">0</span> / 20,000</small>
-              </label>
-              <div data-image-prompt="batch" class="hidden">
-                <label class="field"><span>批量 Prompt（每行一条）</span><textarea id="batchPrompts" rows="12" placeholder="每行一条图片 Prompt，自动去空和去重……"></textarea></label>
-                <label class="compact-upload">
-                  <input id="promptFile" type="file" accept=".txt,.csv,.xlsx,.jsonl" hidden>
-                  <span>⇧</span><div><strong>导入 Prompt 文件</strong><small>TXT / CSV / XLSX / JSONL</small></div>
-                </label>
-              </div>
+              <label class="field prompt-field"><span>图片 Prompt（每行一条）</span><textarea id="batchPrompts" rows="12" placeholder="每行一条图片 Prompt；只填一行即单条生成，自动去空和去重……"></textarea></label>
+              <label class="compact-upload"><input id="promptFile" type="file" accept=".txt,.csv,.xlsx,.jsonl" hidden><span>⇧</span><div><strong>导入 Prompt 文件</strong><small>TXT / CSV / XLSX / JSONL</small></div></label>
             </div>
             <div class="video-settings">
               <div class="panel-head"><div><span class="step warm">02</span><h3>设置图片</h3></div></div>
@@ -82,22 +71,15 @@
 
       <section class="view" id="view-video">
         <div class="utility-bar">
-          <div class="utility-copy"><strong>视频任务</strong><span>提交后可在任务中心查看进度与下载结果</span></div>
+          <div class="utility-copy"><strong>视频任务</strong><span>每行一条 Prompt；只填一行即可生成单个视频</span></div>
           <div class="utility-count"><strong id="videoEstimate">1</strong><span>预计生成</span></div>
         </div>
-        <div class="batch-mode-switch" id="videoModeSwitch"><button class="active" type="button" data-video-mode="single">单条 Prompt</button><button type="button" data-video-mode="batch">Prompt 批量</button></div>
         <form class="panel video-form" id="videoForm">
           <div class="video-layout">
             <div class="video-main-fields">
-              <div class="panel-head"><div><span class="step">01</span><h3>描述动态画面</h3></div><span class="muted" id="videoPromptSummary">必填</span></div>
-              <label class="field prompt-field" data-video-prompt="single"><span>视频 Prompt</span><textarea id="videoPrompt" rows="10" maxlength="20000" placeholder="例如：雨夜城市街道，车辆灯光倒映在路面，电影感镜头缓慢推进……"></textarea><small><span id="videoPromptCount">0</span> / 20,000</small></label>
-              <div data-video-prompt="batch" class="hidden">
-                <label class="field"><span>批量 Prompt（每行一条）</span><textarea id="videoPrompts" rows="12" placeholder="每行一条视频 Prompt，自动去空和去重……"></textarea></label>
-                <label class="compact-upload">
-                  <input id="videoPromptFile" type="file" accept=".txt,.csv,.xlsx,.jsonl" hidden>
-                  <span>⇧</span><div><strong>导入 Prompt 文件</strong><small>TXT / CSV / XLSX / JSONL</small></div>
-                </label>
-              </div>
+              <div class="panel-head"><div><span class="step">01</span><h3>描述动态画面</h3></div><span class="muted" id="videoPromptSummary">0 条</span></div>
+              <label class="field prompt-field"><span>视频 Prompt（每行一条）</span><textarea id="videoPrompts" rows="12" placeholder="每行一条视频 Prompt；只填一行即单条生成，自动去空和去重……"></textarea></label>
+              <label class="compact-upload"><input id="videoPromptFile" type="file" accept=".txt,.csv,.xlsx,.jsonl" hidden><span>⇧</span><div><strong>导入 Prompt 文件</strong><small>TXT / CSV / XLSX / JSONL</small></div></label>
             </div>
 
             <div class="video-settings">
@@ -153,6 +135,11 @@
 
   <div class="modal-backdrop" id="authModal">
     <form class="auth-card" id="authForm"><img class="brand-logo large" src="/assets/logo-goose.png" alt="LgyPainter"><h2>输入访问口令</h2><p>该工作台启用了访问保护。</p><input id="accessToken" type="password" autocomplete="current-password" placeholder="访问口令" required><button class="primary-button" type="submit"><span>进入工作台</span><b>→</b></button><small id="authError"></small></form>
+  </div>
+
+  <div class="preview-modal" id="previewModal" aria-hidden="true">
+    <button class="preview-close" id="previewClose" type="button" aria-label="关闭预览">×</button>
+    <div class="preview-content" id="previewContent"></div>
   </div>
 
   <div class="toast-region" id="toastRegion" aria-live="polite"></div>

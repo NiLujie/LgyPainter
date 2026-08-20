@@ -9,8 +9,6 @@ const state = {
   taskPagination: null,
   includeArchived: false,
   statsDays: 7,
-  imageMode: "single",
-  videoMode: "single",
   token: localStorage.getItem("lgypainter_access_token") || "",
   poller: null,
 };
@@ -213,6 +211,8 @@ async function openBatch(batchId, page = 1) {
     if (canCancel) $("#cancelBatch").addEventListener("click", () => batchAction(batchId, "cancel"));
     if (canRetry) $("#retryBatch").addEventListener("click", () => batchAction(batchId, "retry"));
     if (canDelete) $("#deleteBatch").addEventListener("click", () => deleteBatch(batch));
+    $$('[data-preview-src]', $("#drawerContent")).forEach(button => button.addEventListener("click", () => openPreview(button.dataset.previewSrc, button.dataset.previewType)));
+    $$("[data-copy-prompt]", $("#drawerContent")).forEach(button => button.addEventListener("click", () => copyPrompt(button.dataset.copyPrompt)));
     renderPagination($("#itemPagination"), batch.items_pagination, nextPage => openBatch(batchId, nextPage));
     $("#taskDrawer").classList.add("open"); $("#drawerBackdrop").classList.add("open"); $("#taskDrawer").setAttribute("aria-hidden", "false");
   } catch (error) { toast(error.message, "error"); }
@@ -302,31 +302,24 @@ async function loadStatistics() {
 function itemCard(item, mediaType = "image") {
   const result = item.result_paths?.[0];
   const media = result && mediaType === "video"
-    ? `<video controls preload="metadata" src="/generated-videos/${encodeURI(result)}"></video><a class="download-link" href="/generated-videos/${encodeURI(result)}" download>下载视频</a>`
+    ? `<button class="result-preview" type="button" data-preview-type="video" data-preview-src="/generated-videos/${encodeURI(result)}"><video muted preload="metadata" src="/generated-videos/${encodeURI(result)}"></video><span>点击放大预览</span></button><a class="download-link" href="/generated-videos/${encodeURI(result)}" download>下载视频</a>`
     : result
-      ? `<img loading="lazy" src="/generated/${encodeURI(result)}" alt="生成结果 ${item.position}">`
+      ? `<button class="result-preview" type="button" data-preview-type="image" data-preview-src="/generated/${encodeURI(result)}"><img loading="lazy" src="/generated/${encodeURI(result)}" alt="生成结果 ${item.position}"><span>点击放大预览</span></button>`
       : item.status === "failed"
         ? `<div class="item-error">${escapeHtml(item.error || "生成失败")}</div>`
         : `<div class="item-error" style="color:#849087">${statusLabel(item.status)}</div>`;
-  return `<article class="item-card">${media}<div class="item-info"><p>${escapeHtml(item.prompt)}</p><small>#${item.position} · ${statusLabel(item.status)}${item.key_id ? ` · ${escapeHtml(item.key_id)}` : ""}</small></div></article>`;
+  const copy = result ? `<button class="copy-prompt" type="button" data-copy-prompt="${escapeHtml(item.prompt)}">复制 Prompt</button>` : "";
+  return `<article class="item-card">${media}<div class="item-info"><p>${escapeHtml(item.prompt)}</p><div class="item-meta"><small>#${item.position} · ${statusLabel(item.status)}${item.key_id ? ` · ${escapeHtml(item.key_id)}` : ""}</small>${copy}</div></div></article>`;
 }
 
 function videoPrompts() {
-  if (state.videoMode === "single") return [$("#videoPrompt").value.trim()].filter(Boolean);
   return [...new Set($("#videoPrompts").value.split("\n").map(value => value.trim()).filter(Boolean))];
 }
 
 function updateVideoEstimate() {
   const prompts = videoPrompts();
   $("#videoEstimate").textContent = prompts.length * Number($("#videoCount").value || 0);
-  $("#videoPromptSummary").textContent = state.videoMode === "single" ? "必填" : `${prompts.length} 条`;
-}
-
-function setVideoMode(mode) {
-  state.videoMode = mode;
-  $$('[data-video-mode]').forEach(button => button.classList.toggle("active", button.dataset.videoMode === mode));
-  $$('[data-video-prompt]').forEach(field => field.classList.toggle("hidden", field.dataset.videoPrompt !== mode));
-  updateVideoEstimate();
+  $("#videoPromptSummary").textContent = `${prompts.length} 条`;
 }
 
 async function submitVideo(event) {
@@ -338,8 +331,7 @@ async function submitVideo(event) {
     const prompts = videoPrompts();
     const payload = {
       title:$("#videoTitle").value.trim(), model:$("#videoModel").value,
-      prompt:state.videoMode === "single" ? (prompts[0] || "") : "",
-      prompts:state.videoMode === "batch" ? prompts : [],
+      prompt:"", prompts,
       count_per_prompt:Number($("#videoCount").value), seconds:Number($("#videoSeconds").value),
       size:$("#videoSize").value, resolution:$("#videoResolution").value || "",
     };
@@ -362,22 +354,32 @@ async function batchAction(batchId, action) {
 
 function closeDrawer() { $("#taskDrawer").classList.remove("open"); $("#drawerBackdrop").classList.remove("open"); $("#taskDrawer").setAttribute("aria-hidden", "true"); }
 
+function openPreview(src, type) {
+  $("#previewContent").innerHTML = type === "video"
+    ? `<video controls autoplay preload="metadata" src="${src}"></video>`
+    : `<img src="${src}" alt="生成结果预览">`;
+  $("#previewModal").classList.add("open"); $("#previewModal").setAttribute("aria-hidden", "false");
+}
+
+function closePreview() { $("#previewModal").classList.remove("open"); $("#previewModal").setAttribute("aria-hidden", "true"); $("#previewContent").innerHTML = ""; }
+
+async function copyPrompt(prompt) {
+  try {
+    await navigator.clipboard.writeText(prompt);
+  } catch {
+    const fallback = document.createElement("textarea"); fallback.value = prompt; document.body.append(fallback); fallback.select(); document.execCommand("copy"); fallback.remove();
+  }
+  toast("Prompt 已复制", "success");
+}
+
 function imagePrompts() {
-  if (state.imageMode === "single") return [$("#quickPrompt").value.trim()].filter(Boolean);
   return [...new Set($("#batchPrompts").value.split("\n").map(line => line.trim()).filter(Boolean))];
 }
 
 function updateImageEstimate() {
   const prompts = imagePrompts();
   $("#imageEstimate").textContent = prompts.length * Number($("#quickCount").value || 0);
-  $("#imagePromptSummary").textContent = state.imageMode === "single" ? "必填" : `${prompts.length} 条`;
-}
-
-function setImageMode(mode) {
-  state.imageMode = mode;
-  $$('[data-image-mode]').forEach(button => button.classList.toggle("active", button.dataset.imageMode === mode));
-  $$('[data-image-prompt]').forEach(field => field.classList.toggle("hidden", field.dataset.imagePrompt !== mode));
-  updateImageEstimate();
+  $("#imagePromptSummary").textContent = `${prompts.length} 条`;
 }
 
 async function submitImage(event) {
@@ -387,11 +389,10 @@ async function submitImage(event) {
   try {
     const prompts = imagePrompts();
     const payload = {
-      kind:state.imageMode === "single" ? "quick" : "prompt_batch",
+      kind:"prompt_batch",
       title:$("#imageTitle").value.trim(), model:$("#quickModel").value,
       size:$("#quickSize").value,
-      prompt:state.imageMode === "single" ? (prompts[0] || "") : "",
-      prompts:state.imageMode === "batch" ? prompts : [],
+      prompt:"", prompts,
       count_per_prompt:Number($("#quickCount").value),
     };
     const batch = await api("/api/batches", {method:"POST", body:JSON.stringify(payload)});
@@ -418,16 +419,13 @@ function bindEvents() {
   $("#backToTop").addEventListener("click", () => window.scrollTo({top:0, behavior:"smooth"}));
   window.addEventListener("scroll", () => $("#backToTop").classList.toggle("visible", window.scrollY > 420));
   $("#imageForm").addEventListener("submit", submitImage);
-  $$('[data-image-mode]').forEach(button => button.addEventListener("click", () => setImageMode(button.dataset.imageMode)));
   $("#videoForm").addEventListener("submit", submitVideo);
-  $$('[data-video-mode]').forEach(button => button.addEventListener("click", () => setVideoMode(button.dataset.videoMode)));
-  $("#videoPrompt").addEventListener("input", event => { $("#videoPromptCount").textContent = event.target.value.length; updateVideoEstimate(); });
   $("#videoPrompts").addEventListener("input", updateVideoEstimate); $("#videoCount").addEventListener("input", updateVideoEstimate);
-  $("#quickPrompt").addEventListener("input", event => { $("#quickPromptCount").textContent = event.target.value.length; updateImageEstimate(); });
   $("#batchPrompts").addEventListener("input", updateImageEstimate); $("#quickCount").addEventListener("input", updateImageEstimate);
   $("#promptFile").addEventListener("change", event => event.target.files[0] && importPromptFile(event.target.files[0], "#batchPrompts", updateImageEstimate));
   $("#videoPromptFile").addEventListener("change", event => event.target.files[0] && importPromptFile(event.target.files[0], "#videoPrompts", updateVideoEstimate));
   $("#drawerClose").addEventListener("click", closeDrawer); $("#drawerBackdrop").addEventListener("click", closeDrawer);
+  $("#previewClose").addEventListener("click", closePreview); $("#previewModal").addEventListener("click", event => { if (event.target === $("#previewModal")) closePreview(); });
   $("#taskFilters").addEventListener("click", event => { const button=event.target.closest(".filter"); if(!button)return; $$(".filter", $("#taskFilters")).forEach(item=>item.classList.remove("active")); button.classList.add("active"); state.taskFilter=button.dataset.status; state.taskPage=1; loadBatches(); });
   $("#mediaFilters").addEventListener("click", event => { const button=event.target.closest(".filter"); if(!button)return; $$(".filter", $("#mediaFilters")).forEach(item=>item.classList.remove("active")); button.classList.add("active"); state.mediaFilter=button.dataset.media; state.taskPage=1; loadBatches(); });
   $("#authForm").addEventListener("submit", async event => { event.preventDefault(); state.token=$("#accessToken").value; try { await api("/api/session/verify", {method:"POST"}); localStorage.setItem("lgypainter_access_token", state.token); $("#authModal").classList.remove("open"); $("#authError").textContent=""; await Promise.all([loadStatus(),loadBatches()]); } catch(error){ $("#authError").textContent=error.message; } });
