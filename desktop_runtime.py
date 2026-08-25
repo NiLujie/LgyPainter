@@ -11,15 +11,14 @@ from typing import Any
 
 import yaml
 
-DESKTOP_VERSION = "desktop-v1.1.0-beta.1"
+DESKTOP_VERSION = "desktop-v1.2.0-beta.1"
 APP_DIRECTORY_NAME = "LgyPainter"
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "api": {"keys": []},
     "runtime": {
-        "max_active_batches": 2,
-        "image_concurrency": 5,
-        "video_concurrency": 2,
+        "max_active_batches": 5,
+        "global_generation_concurrency": 0,
     },
 }
 
@@ -83,11 +82,9 @@ def normalize_config(raw: Any) -> dict[str, Any]:
     config = deepcopy(DEFAULT_CONFIG)
     config["api"]["keys"] = _normalize_keys(api.get("keys", []))
     config["runtime"]["max_active_batches"] = _bounded_int(
-        runtime.get("max_active_batches"), 2, 1, 2)
-    config["runtime"]["image_concurrency"] = _bounded_int(
-        runtime.get("image_concurrency"), 5, 1, 5)
-    config["runtime"]["video_concurrency"] = _bounded_int(
-        runtime.get("video_concurrency"), 2, 1, 5)
+        runtime.get("max_active_batches"), 5, 1, 5)
+    config["runtime"]["global_generation_concurrency"] = _bounded_int(
+        runtime.get("global_generation_concurrency"), 0, 0, 100)
     return config
 
 
@@ -141,8 +138,7 @@ def apply_environment(config: dict[str, Any], data_dir: Path | None = None, port
         "APP_ACCESS_TOKEN": "",
         "ENABLE_REVEAL_OUTPUT_DIR": "true",
         "MAX_ACTIVE_BATCHES": str(runtime["max_active_batches"]),
-        "BATCH_GENERATION_CONCURRENCY": str(runtime["image_concurrency"]),
-        "VIDEO_GENERATION_CONCURRENCY": str(runtime["video_concurrency"]),
+        "GLOBAL_GENERATION_CONCURRENCY": str(runtime["global_generation_concurrency"]),
     }
     for key, value in values.items():
         os.environ[key] = value

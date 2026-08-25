@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import random
+import threading
+import time
 from collections.abc import Callable
 
 from api_client import APIError, fetch_results, poll_task, query_task, submit_task
@@ -12,6 +15,10 @@ from config import (
     KEY_MAX_CONCURRENCY,
     LINGGANYA_API_KEYS,
     TASK_DB_FILE,
+    SUBMISSION_RETRY_BASE_DELAY_SECONDS,
+    SUBMISSION_RETRY_MAX_ATTEMPTS,
+    SUBMISSION_RETRY_MAX_DELAY_SECONDS,
+    SUBMISSION_RETRY_MIN_SPACING_SECONDS,
 )
 from key_pool import KeyPool, KeyPoolError
 from image_utils import download_image
@@ -26,6 +33,8 @@ key_pool = KeyPool(
     cooldown_seconds=KEY_COOLDOWN_SECONDS,
 )
 task_store = TaskStore(TASK_DB_FILE)
+_retry_pacer_lock = threading.Lock()
+_next_retry_at = 0.0
 
 
 def _external_key_id(api_key: str) -> str:
@@ -40,12 +49,32 @@ def _should_retry_submit(error: Exception) -> bool:
     return status in (401, 402, 403, 429)
 
 
+def _wait_before_retry(error: Exception, failed_attempt: int) -> float:
+    """为换 Key 重试安排退避，并让所有任务的重试提交保持最小间隔。"""
+    retry_after = getattr(error, "retry_after", None)
+    exponential = min(
+        SUBMISSION_RETRY_MAX_DELAY_SECONDS,
+        SUBMISSION_RETRY_BASE_DELAY_SECONDS * (2 ** max(0, failed_attempt - 1)),
+    )
+    requested_delay = max(float(retry_after or 0), exponential)
+    jitter = random.uniform(0, min(1.0, requested_delay * 0.25))
+    global _next_retry_at
+    with _retry_pacer_lock:
+        now = time.monotonic()
+        retry_at = max(now + requested_delay + jitter, _next_retry_at)
+        _next_retry_at = retry_at + SUBMISSION_RETRY_MIN_SPACING_SECONDS
+    wait_seconds = max(0.0, retry_at - time.monotonic())
+    if wait_seconds:
+        time.sleep(wait_seconds)
+    return wait_seconds
+
+
 def _submit_from_pool(model: str, prompt: str, size: str):
     """从池中选择 Key 并提交；Key 被明确拒绝时尝试池中其他 Key。"""
     if not len(key_pool):
         raise KeyPoolError("服务端未配置 API Key 池")
 
-    max_attempts = len(key_pool)
+    max_attempts = min(len(key_pool), SUBMISSION_RETRY_MAX_ATTEMPTS)
     last_error: Exception | None = None
     for attempt in range(max_attempts):
         lease = key_pool.acquire(timeout=KEY_ACQUIRE_TIMEOUT_SECONDS)
@@ -56,7 +85,10 @@ def _submit_from_pool(model: str, prompt: str, size: str):
             last_error = exc
             if not _should_retry_submit(exc) or attempt == max_attempts - 1:
                 raise
-            logger.warning("Key %s 提交失败，尝试池中其他 Key: %s", lease.key_id, exc)
+            wait_seconds = _wait_before_retry(exc, attempt + 1)
+            logger.warning(
+                "Key %s 提交失败，%.1f 秒后尝试其他 Key（第 %s/%s 次）：%s",
+                lease.key_id, wait_seconds, attempt + 2, max_attempts, exc)
             continue
 
         try:
@@ -134,16 +166,20 @@ def _submit_video_from_pool(payload: dict):
     if not len(key_pool):
         raise KeyPoolError("服务端未配置 API Key 池")
     last_error: Exception | None = None
-    for attempt in range(len(key_pool)):
+    max_attempts = min(len(key_pool), SUBMISSION_RETRY_MAX_ATTEMPTS)
+    for attempt in range(max_attempts):
         lease = key_pool.acquire(timeout=KEY_ACQUIRE_TIMEOUT_SECONDS)
         try:
             task_id = submit_video_task(lease.secret, payload)
         except Exception as exc:
             lease.release(success=False, error=exc)
             last_error = exc
-            if not _should_retry_submit(exc) or attempt == len(key_pool) - 1:
+            if not _should_retry_submit(exc) or attempt == max_attempts - 1:
                 raise
-            logger.warning("Key %s 提交视频失败，尝试池中其他 Key: %s", lease.key_id, exc)
+            wait_seconds = _wait_before_retry(exc, attempt + 1)
+            logger.warning(
+                "Key %s 提交视频失败，%.1f 秒后尝试其他 Key（第 %s/%s 次）：%s",
+                lease.key_id, wait_seconds, attempt + 2, max_attempts, exc)
             continue
         try:
             task_store.bind(task_id, lease.key_id)

@@ -147,8 +147,12 @@ async function loadStatus() {
 }
 
 function renderSystem(pool) {
+  const scheduler = state.status || {};
+  const capacity = scheduler.global_capacity ?? "-";
+  const running = scheduler.global_running ?? "-";
   $("#systemMetrics").innerHTML = [
-    [pool.total,"总 Key"], [pool.available,"可用"], [pool.busy,"忙碌"], [pool.cooling_down + pool.disabled,"异常"]
+    [pool.total,"总 Key"], [pool.available,"可用"], [pool.busy,"忙碌"], [pool.cooling_down + pool.disabled,"异常"],
+    [`${running}/${capacity}`,"共享并发"], [scheduler.active_batches ?? 0,"活跃批次"]
   ].map(([value,label]) => `<div class="metric-box"><strong>${value}</strong><span>${label}</span></div>`).join("");
   const states = state.status?.key_states || [];
   $("#keyGrid").innerHTML = states.length ? states.map(key => {

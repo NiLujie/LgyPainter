@@ -21,15 +21,13 @@ class DesktopRuntimeTests(unittest.TestCase):
             "api": {"keys": [" key-a ", "key-a", "key-b", ""]},
             "runtime": {
                 "max_active_batches": 99,
-                "image_concurrency": 0,
-                "video_concurrency": 99,
+                "global_generation_concurrency": 999,
             },
         })
         self.assertEqual(config["api"]["keys"], ["key-a", "key-b"])
         self.assertEqual(config["runtime"], {
-            "max_active_batches": 2,
-            "image_concurrency": 1,
-            "video_concurrency": 5,
+            "max_active_batches": 5,
+            "global_generation_concurrency": 100,
         })
 
     def test_normalize_config_rejects_non_list_keys(self):
@@ -52,6 +50,8 @@ class DesktopRuntimeTests(unittest.TestCase):
             self.assertEqual(values["LINGGANYA_API_KEYS"], '["key-a"]')
             self.assertEqual(values["TASK_DB_FILE"], str(Path(tmp) / "task_registry.sqlite3"))
             self.assertEqual(values["DEFAULT_OUTPUT_DIR"], str(Path(tmp) / "Documents" / "LgyPainter" / "图片"))
+            self.assertEqual(values["MAX_ACTIVE_BATCHES"], "5")
+            self.assertEqual(values["GLOBAL_GENERATION_CONCURRENCY"], "0")
 
     def test_first_run_key_parser(self):
         self.assertEqual(parse_keys(" key-a\nkey-a\nkey-b \n"), ["key-a", "key-b"])

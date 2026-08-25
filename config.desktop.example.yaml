@@ -6,9 +6,7 @@ api:
     - "可选：在这里填入第二个 API Key"
 
 runtime:
-  # 当前产品约束：最多两个批次同时运行。
-  max_active_batches: 2
-  # 单个图像批次最大 5 路并发；10 Key 时也建议从 5 开始。
-  image_concurrency: 5
-  # 视频任务通常耗时更长，默认采用较低并发。
-  video_concurrency: 2
+  # 最多 5 个批次共享整个 Key 池；第 6 个批次排队。
+  max_active_batches: 5
+  # 0 表示自动采用可用 Key 的总容量；正整数可作为额外安全上限。
+  global_generation_concurrency: 0

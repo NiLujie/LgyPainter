@@ -8,7 +8,7 @@ from unittest.mock import patch
 import batch_manager
 from batch_manager import BatchManager
 from batch_store import BatchStore
-from config import BATCH_GENERATION_CONCURRENCY, MAX_ACTIVE_BATCHES
+from config import MAX_ACTIVE_BATCHES
 from key_pool import KeyPool
 
 
@@ -72,11 +72,11 @@ class BatchStoreTests(unittest.TestCase):
 
 
 class BatchConcurrencyTests(unittest.TestCase):
-    def test_configured_capacity_matches_small_team_limits(self):
-        self.assertEqual(MAX_ACTIVE_BATCHES, 2)
-        self.assertEqual(BATCH_GENERATION_CONCURRENCY, 5)
+    def test_configured_capacity_allows_five_shared_batches(self):
+        self.assertGreaterEqual(MAX_ACTIVE_BATCHES, 1)
+        self.assertLessEqual(MAX_ACTIVE_BATCHES, 5)
 
-    def test_one_batch_never_exceeds_five_generation_workers(self):
+    def test_one_batch_can_use_all_available_key_capacity(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = BatchStore(os.path.join(tmp, "batches.sqlite3"))
             batch_id = store.create_batch(
@@ -116,8 +116,8 @@ class BatchConcurrencyTests(unittest.TestCase):
 
             manager.shutdown()
             self.assertEqual(store.get_batch(batch_id)["status"], "completed")
-            self.assertLessEqual(peak, 5)
-            self.assertEqual(peak, 5)
+            self.assertLessEqual(peak, 10)
+            self.assertEqual(peak, 10)
 
     def test_legacy_reference_task_fails_without_submission(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -179,7 +179,7 @@ class BatchConcurrencyTests(unittest.TestCase):
             submit.assert_not_called()
             self.assertEqual(store.get_batch(batch_id)["status"], "completed")
 
-    def test_video_batch_uses_two_generation_workers(self):
+    def test_video_batch_uses_available_key_capacity(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = BatchStore(os.path.join(tmp, "video.sqlite3"))
             batch_id = store.create_batch(
@@ -219,7 +219,7 @@ class BatchConcurrencyTests(unittest.TestCase):
 
             manager.shutdown()
             self.assertEqual(store.get_batch(batch_id)["status"], "completed")
-            self.assertEqual(peak, 2)
+            self.assertEqual(peak, 6)
 
 
 if __name__ == "__main__":

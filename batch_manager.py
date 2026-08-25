@@ -1,4 +1,4 @@
-"""轻量批次调度器：最多两个批次并行，每批次最多五个生成并发。"""
+"""公平批次调度器：最多五个批次共享随 Key 池变化的全局执行位。"""
 from __future__ import annotations
 
 import logging
@@ -8,10 +8,8 @@ import threading
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 
 from batch_store import BatchStore
-from config import (
-    BATCH_GENERATION_CONCURRENCY, MAX_ACTIVE_BATCHES, TASK_DB_FILE,
-    VIDEO_GENERATION_CONCURRENCY,
-)
+from config import GLOBAL_GENERATION_CONCURRENCY, MAX_ACTIVE_BATCHES, TASK_DB_FILE
+from fair_scheduler import FairExecutionSlots
 from generation_service import (
     download_managed_image, generate_and_wait, generate_video_and_wait, key_pool,
     pool_summary, resume_video_and_wait,
@@ -29,6 +27,10 @@ class BatchManager:
             max_workers=MAX_ACTIVE_BATCHES, thread_name_prefix="batch")
         self._tracked: set[str] = set()
         self._lock = threading.Lock()
+        self._slots = FairExecutionSlots(
+            capacity_provider=lambda: key_pool.usable_capacity(),
+            hard_limit=GLOBAL_GENERATION_CONCURRENCY,
+        )
 
     def start(self) -> None:
         self.store.recover_interrupted()
@@ -58,27 +60,37 @@ class BatchManager:
         self.store.set_batch_status(batch_id, "running")
         pending = iter(self.store.list_items(batch_id, ["pending"]))
         active: dict[Future, dict] = {}
-        # Key 尚未全部配置时，不创建一批注定只会等待租约的线程；
-        # 10 个 Key 时仍按产品约定保持每批 5 路并发。
-        configured_limit = (
-            VIDEO_GENERATION_CONCURRENCY
-            if batch.get("media_type") == "video"
-            else BATCH_GENERATION_CONCURRENCY
-        )
-        worker_limit = min(configured_limit, max(1, len(key_pool)))
+        pending_exhausted = False
+        self._slots.register(batch_id)
         try:
             with ThreadPoolExecutor(
-                max_workers=worker_limit,
+                max_workers=self._slots.worker_limit(),
                 thread_name_prefix=f"gen-{batch_id[-4:]}",
             ) as executor:
                 while True:
-                    while (len(active) < worker_limit
+                    finished = [future for future in active if future.done()]
+                    for future in finished:
+                        active.pop(future, None)
+                        try:
+                            future.result()
+                        except Exception:
+                            logger.exception("生成子任务发生未处理异常 batch=%s", batch_id)
+                        self.store.refresh_counts(batch_id)
+
+                    while (not pending_exhausted
                            and not self.store.is_cancel_requested(batch_id)):
                         try:
                             item = next(pending)
                         except StopIteration:
+                            pending_exhausted = True
+                            self._slots.set_demand(batch_id, False)
                             break
-                        active[executor.submit(self._process_item, batch, item)] = item
+                        if not self._slots.acquire(
+                                batch_id,
+                                should_continue=lambda: not self.store.is_cancel_requested(batch_id)):
+                            break
+                        active[executor.submit(
+                            self._process_item_with_slot, batch, item)] = item
 
                     if not active:
                         break
@@ -93,6 +105,7 @@ class BatchManager:
 
                     if self.store.is_cancel_requested(batch_id):
                         self.store.cancel_pending_items(batch_id)
+                        self._slots.set_demand(batch_id, False)
 
             counts = self.store.refresh_counts(batch_id)
             if self.store.is_cancel_requested(batch_id):
@@ -107,6 +120,14 @@ class BatchManager:
         except Exception as exc:
             logger.exception("批次执行失败 batch=%s", batch_id)
             self.store.set_batch_status(batch_id, "failed", str(exc))
+        finally:
+            self._slots.unregister(batch_id)
+
+    def _process_item_with_slot(self, batch: dict, item: dict) -> None:
+        try:
+            self._process_item(batch, item)
+        finally:
+            self._slots.release(batch["id"])
 
     def _process_item(self, batch: dict, item: dict) -> None:
         self.store.set_item_running(item["id"])
@@ -193,11 +214,13 @@ class BatchManager:
     def status(self) -> dict:
         with self._lock:
             tracked = len(self._tracked)
+        slot_state = self._slots.snapshot()
         return {
             "active_or_queued_batches": tracked,
             "max_active_batches": MAX_ACTIVE_BATCHES,
-            "generation_concurrency_per_batch": BATCH_GENERATION_CONCURRENCY,
-            "video_concurrency_per_batch": VIDEO_GENERATION_CONCURRENCY,
+            "generation_concurrency_per_batch": None,
+            "video_concurrency_per_batch": None,
+            **slot_state,
             "key_pool": pool_summary(),
             "key_states": key_pool.snapshot(),
         }

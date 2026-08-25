@@ -30,10 +30,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from batch_manager import BatchManager
 from batch_store import BatchStore
 from config import (
-    APP_ACCESS_TOKEN, APP_HOST, APP_PORT, BATCH_GENERATION_CONCURRENCY,
-    DEFAULT_OUTPUT_DIR, DEFAULT_VIDEO_OUTPUT_DIR, MAX_ACTIVE_BATCHES,
+    APP_ACCESS_TOKEN, APP_HOST, APP_PORT,
+    DEFAULT_OUTPUT_DIR, DEFAULT_VIDEO_OUTPUT_DIR, GLOBAL_GENERATION_CONCURRENCY, MAX_ACTIVE_BATCHES,
     MAX_IMAGES_PER_BATCH, MAX_VIDEOS_PER_BATCH, MODEL_SIZES, TASK_DB_FILE,
-    UPLOAD_DIR, VIDEO_GENERATION_CONCURRENCY, ENABLE_REVEAL_OUTPUT_DIR,
+    UPLOAD_DIR, ENABLE_REVEAL_OUTPUT_DIR,
     DESKTOP_MODE, DESKTOP_VERSION,
 )
 from image_utils import PROMPT_FILE_EXTS, parse_prompt_file
@@ -67,7 +67,7 @@ async def lifespan(_app: FastAPI):
     manager.shutdown()
 
 
-APP_VERSION = DESKTOP_VERSION if DESKTOP_MODE else "5.4.0"
+APP_VERSION = DESKTOP_VERSION if DESKTOP_MODE else "5.5.0"
 APP_NAME = "LgyPainter Desktop" if DESKTOP_MODE else "LgyPainter"
 app = FastAPI(title=APP_NAME, version=APP_VERSION, lifespan=lifespan)
 app.mount("/assets", StaticFiles(directory=STATIC_DIR), name="assets")
@@ -216,9 +216,10 @@ def get_config():
         },
         "limits": {
             "max_active_batches": MAX_ACTIVE_BATCHES,
-            "generation_concurrency_per_batch": BATCH_GENERATION_CONCURRENCY,
+            "global_generation_concurrency": GLOBAL_GENERATION_CONCURRENCY,
+            "generation_concurrency_per_batch": None,
             "max_images_per_batch": MAX_IMAGES_PER_BATCH,
-            "video_concurrency_per_batch": VIDEO_GENERATION_CONCURRENCY,
+            "video_concurrency_per_batch": None,
             "max_videos_per_batch": MAX_VIDEOS_PER_BATCH,
         },
     }

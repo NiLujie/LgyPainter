@@ -57,7 +57,7 @@ UPLOAD_DIR = os.getenv("UPLOAD_DIR", "runtime_uploads")
 
 # 桌面启动器会在导入本模块前将 YAML 配置转换为环境变量。
 DESKTOP_MODE = os.getenv("LGP_DESKTOP_MODE", "").strip() == "1"
-DESKTOP_VERSION = os.getenv("LGP_DESKTOP_VERSION", "desktop-v1.1.0-beta.1").strip()
+DESKTOP_VERSION = os.getenv("LGP_DESKTOP_VERSION", "desktop-v1.2.0-beta.1").strip()
 
 # ---- 轮询设置 ----
 POLL_MAX_RETRIES = 120
@@ -71,6 +71,15 @@ VIDEO_POLL_MAX_RETRIES = max(
 KEY_MAX_CONCURRENCY = max(1, int(os.getenv("KEY_MAX_CONCURRENCY", "1")))
 KEY_ACQUIRE_TIMEOUT_SECONDS = max(1, int(os.getenv("KEY_ACQUIRE_TIMEOUT_SECONDS", "600")))
 KEY_COOLDOWN_SECONDS = max(1, int(os.getenv("KEY_COOLDOWN_SECONDS", "60")))
+SUBMISSION_RETRY_MAX_ATTEMPTS = min(
+    10, max(1, int(os.getenv("SUBMISSION_RETRY_MAX_ATTEMPTS", "3"))))
+SUBMISSION_RETRY_BASE_DELAY_SECONDS = max(
+    0.5, float(os.getenv("SUBMISSION_RETRY_BASE_DELAY_SECONDS", "2")))
+SUBMISSION_RETRY_MAX_DELAY_SECONDS = max(
+    SUBMISSION_RETRY_BASE_DELAY_SECONDS,
+    float(os.getenv("SUBMISSION_RETRY_MAX_DELAY_SECONDS", "30")))
+SUBMISSION_RETRY_MIN_SPACING_SECONDS = max(
+    0.1, float(os.getenv("SUBMISSION_RETRY_MIN_SPACING_SECONDS", "1")))
 
 # ---- Web 应用与批次调度 ----
 APP_HOST = os.getenv("APP_HOST", "127.0.0.1")
@@ -79,7 +88,9 @@ APP_ACCESS_TOKEN = os.getenv("APP_ACCESS_TOKEN", "").strip()
 ENABLE_REVEAL_OUTPUT_DIR = os.getenv("ENABLE_REVEAL_OUTPUT_DIR", "true").strip().lower() in {
     "1", "true", "yes", "on",
 }
-MAX_ACTIVE_BATCHES = min(2, max(1, int(os.getenv("MAX_ACTIVE_BATCHES", "2"))))
+MAX_ACTIVE_BATCHES = min(5, max(1, int(os.getenv("MAX_ACTIVE_BATCHES", "5"))))
+GLOBAL_GENERATION_CONCURRENCY = max(
+    0, int(os.getenv("GLOBAL_GENERATION_CONCURRENCY", "0")))
 BATCH_GENERATION_CONCURRENCY = min(
     5, max(1, int(os.getenv("BATCH_GENERATION_CONCURRENCY", "5"))))
 MAX_IMAGES_PER_BATCH = min(
