@@ -185,6 +185,16 @@ class BatchStore:
         }
         return batch
 
+    def get_item(self, batch_id: str, item_id: str) -> dict | None:
+        """读取一个子任务，用于安全地提供本地结果文件。"""
+        self.initialize()
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM generation_items WHERE id=? AND batch_id=?",
+                (item_id, batch_id),
+            ).fetchone()
+        return self._decode(row)
+
     def set_output_dir(self, batch_id: str, output_dir: str) -> None:
         with self._connect() as conn:
             conn.execute(

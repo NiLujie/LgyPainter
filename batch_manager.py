@@ -9,8 +9,8 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 
 from batch_store import BatchStore
 from config import (
-    BATCH_GENERATION_CONCURRENCY, DEFAULT_OUTPUT_DIR, DEFAULT_VIDEO_OUTPUT_DIR,
-    MAX_ACTIVE_BATCHES, TASK_DB_FILE, VIDEO_GENERATION_CONCURRENCY,
+    BATCH_GENERATION_CONCURRENCY, MAX_ACTIVE_BATCHES, TASK_DB_FILE,
+    VIDEO_GENERATION_CONCURRENCY,
 )
 from generation_service import (
     download_managed_image, generate_and_wait, generate_video_and_wait, key_pool,
@@ -186,9 +186,8 @@ class BatchManager:
             else:
                 if os.path.realpath(result) != os.path.realpath(destination):
                     shutil.move(result, destination)
-            output_root = DEFAULT_VIDEO_OUTPUT_DIR if is_video else DEFAULT_OUTPUT_DIR
             saved.append(os.path.relpath(
-                os.path.realpath(destination), os.path.realpath(output_root)))
+                os.path.realpath(destination), os.path.realpath(batch["output_dir"])))
         return saved
 
     def status(self) -> dict:

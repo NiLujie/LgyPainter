@@ -61,7 +61,7 @@ class WebApiTests(unittest.TestCase):
     def test_config_exposes_fixed_capacity(self):
         response = self.client.get("/api/config")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["version"], "5.3.0")
+        self.assertEqual(response.json()["version"], "5.4.0")
         self.assertTrue(response.json()["features"]["task_pagination"])
         self.assertTrue(response.json()["features"]["usage_statistics"])
         limits = response.json()["limits"]
@@ -125,8 +125,7 @@ class WebApiTests(unittest.TestCase):
         })
         self.assertEqual(response.status_code, 200)
         batch = response.json()
-        self.assertIn("秋季 产品概念图", batch["output_dir"])
-        self.assertTrue(batch["output_dir"].endswith(batch["id"][-8:]))
+        self.assertRegex(Path(batch["output_dir"]).name, r"^秋季 产品概念图( \(\d+\))?$")
 
         unnamed = self.client.post("/api/batches", json={
             "kind": "prompt_batch",
@@ -135,6 +134,30 @@ class WebApiTests(unittest.TestCase):
             "prompts": ["a second product still life"],
         }).json()
         self.assertTrue(unnamed["output_dir"].endswith(unnamed["id"]))
+
+    def test_custom_output_root_creates_a_safe_named_subdirectory_and_serves_result(self):
+        output_root = Path(self.tmp.name) / "chosen-output"
+        response = self.client.post("/api/batches", json={
+            "kind": "prompt_batch",
+            "title": "产品海报",
+            "model": "gpt-image-2",
+            "size": "1024x1024",
+            "prompts": ["a polished product poster"],
+            "output_root": str(output_root),
+        })
+        self.assertEqual(response.status_code, 200)
+        batch = response.json()
+        output_dir = Path(batch["output_dir"])
+        self.assertEqual(output_dir.parent, output_root.resolve())
+        self.assertEqual(output_dir.name, "产品海报")
+        self.assertEqual((output_dir / ".lgypainter-batch").read_text(), batch["id"])
+        item = self.store.list_items(batch["id"])[0]
+        (output_dir / "0001_01.png").write_bytes(b"image-data")
+        self.store.finish_item(item["id"], "succeeded", ["0001_01.png"])
+        result = self.client.get(
+            f"/api/batches/{batch['id']}/items/{item['id']}/results/0")
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.content, b"image-data")
 
     def test_resubmit_creates_a_new_image_batch_from_failed_items(self):
         source_id = self.store.create_batch(
