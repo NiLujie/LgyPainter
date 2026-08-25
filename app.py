@@ -67,7 +67,7 @@ async def lifespan(_app: FastAPI):
     manager.shutdown()
 
 
-APP_VERSION = DESKTOP_VERSION if DESKTOP_MODE else "5.3.0"
+APP_VERSION = DESKTOP_VERSION if DESKTOP_MODE else "5.4.0"
 APP_NAME = "LgyPainter Desktop" if DESKTOP_MODE else "LgyPainter"
 app = FastAPI(title=APP_NAME, version=APP_VERSION, lifespan=lifespan)
 app.mount("/assets", StaticFiles(directory=STATIC_DIR), name="assets")
@@ -90,6 +90,7 @@ class BatchCreate(BaseModel):
     prompt: str = Field(default="", max_length=20000)
     prompts: list[str] = Field(default_factory=list, max_length=1000)
     count_per_prompt: int = Field(default=1, ge=1, le=1000)
+    output_root: str = Field(default="", max_length=1024)
 
     @model_validator(mode="after")
     def validate_model_and_content(self):
@@ -116,6 +117,7 @@ class VideoBatchCreate(BaseModel):
     size: str = ""
     resolution: str = ""
     generate_audio: bool | None = None
+    output_root: str = Field(default="", max_length=1024)
 
     @model_validator(mode="after")
     def validate_content(self):
@@ -209,6 +211,8 @@ def get_config():
             "reconfigured_resubmit": True,
             "reveal_output_directory": _can_reveal_output_directory(),
             "desktop_mode": DESKTOP_MODE,
+            "desktop_mode": DESKTOP_MODE,
+            "output_directory_picker": DESKTOP_MODE,
         },
         "limits": {
             "max_active_batches": MAX_ACTIVE_BATCHES,
@@ -245,25 +249,80 @@ async def upload_prompts(file: UploadFile = File(...)):
     return {"prompts": prompts, "count": len(prompts)}
 
 
-def _output_directory(root: Path, task_name: str, batch_id: str) -> str:
-    """为用户命名的任务创建可跨平台使用且不会冲突的结果目录。"""
-    if not task_name:
-        return str(root / batch_id)
+def _safe_task_name(task_name: str, batch_id: str) -> str:
     safe_name = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", task_name)
     safe_name = re.sub(r"\s+", " ", safe_name).strip(" ._")[:48]
-    return str(root / f"{safe_name or batch_id}_{batch_id[-8:]}")
+    return safe_name or batch_id
 
 
-def _managed_output_directory(output_dir: str) -> Path | None:
+def _resolve_output_root(requested_root: str, default_root: Path) -> Path:
+    """使用默认目录或用户选择的绝对目录作为任务目录的父级。"""
+    if not requested_root.strip():
+        return default_root
+    candidate = Path(requested_root.strip()).expanduser()
+    if not candidate.is_absolute():
+        raise HTTPException(status_code=400, detail="输出位置必须是绝对路径")
+    try:
+        candidate.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise HTTPException(status_code=400, detail=f"无法创建输出位置：{exc}") from exc
+    if not candidate.is_dir():
+        raise HTTPException(status_code=400, detail="输出位置不是文件夹")
+    return candidate.resolve()
+
+
+def _create_output_directory(root: Path, task_name: str, batch_id: str) -> str:
+    """创建一个应用管理的任务目录；同名任务使用自然序号而非哈希值。"""
+    base_name = _safe_task_name(task_name, batch_id)
+    root.mkdir(parents=True, exist_ok=True)
+    suffix = 1
+    while True:
+        name = base_name if suffix == 1 else f"{base_name} ({suffix})"
+        candidate = root / name
+        try:
+            candidate.mkdir()
+        except FileExistsError:
+            suffix += 1
+            continue
+        (candidate / ".lgypainter-batch").write_text(batch_id, encoding="utf-8")
+        return str(candidate)
+
+
+def _managed_output_directory(output_dir: str, batch_id: str = "") -> Path | None:
     candidate = Path(output_dir).resolve()
     roots = (OUTPUT_ROOT.resolve(), VIDEO_OUTPUT_ROOT.resolve())
     if any(candidate != root and root in candidate.parents for root in roots):
         return candidate
+    marker = candidate / ".lgypainter-batch"
+    if batch_id and marker.is_file():
+        try:
+            if marker.read_text(encoding="utf-8").strip() == batch_id:
+                return candidate
+        except OSError:
+            pass
     return None
 
 
 def _can_reveal_output_directory() -> bool:
     return sys.platform == "win32" and ENABLE_REVEAL_OUTPUT_DIR
+
+
+@app.post("/api/output-directory/select", dependencies=[Depends(require_access)])
+def select_output_directory():
+    """桌面端调用系统文件夹选择器；普通浏览器版仍支持手动输入绝对路径。"""
+    if os.getenv("LGP_DESKTOP_MODE", "") != "1":
+        raise HTTPException(status_code=409, detail="文件夹选择器仅在桌面版中可用")
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+        window = tk.Tk()
+        window.withdraw()
+        window.attributes("-topmost", True)
+        selected = filedialog.askdirectory(parent=window, title="选择 LgyPainter 输出位置")
+        window.destroy()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"无法打开文件夹选择器：{exc}") from exc
+    return {"path": selected}
 
 
 def _retry_title(source_title: str, requested_title: str) -> str:
@@ -290,12 +349,13 @@ def create_batch(payload: BatchCreate):
         "quick": "快速生成",
         "prompt_batch": "批量 Prompt",
     }[payload.kind]
+    output_root = _resolve_output_root(payload.output_root, OUTPUT_ROOT)
     batch_id = f"pending_{uuid.uuid4().hex[:8]}"
     output_dir = str(OUTPUT_ROOT / batch_id)
     # Store 生成最终 ID 后，再使用该 ID 对应的独立目录。
     real_id = store.create_batch(
         payload.kind, title, payload.model, payload.size, output_dir, items)
-    real_output = _output_directory(OUTPUT_ROOT, task_name, real_id)
+    real_output = _create_output_directory(output_root, task_name, real_id)
     store.set_output_dir(real_id, real_output)
     manager.submit(real_id)
     return store.get_batch(real_id)
@@ -310,12 +370,13 @@ def create_video_batch(payload: VideoBatchCreate):
     task_name = payload.title.strip()
     title = task_name or (
         "批量视频" if len({item["prompt"] for item in items}) > 1 else "视频生成")
+    output_root = _resolve_output_root(payload.output_root, VIDEO_OUTPUT_ROOT)
     placeholder_dir = str(VIDEO_OUTPUT_ROOT / f"pending_{uuid.uuid4().hex[:8]}")
     real_id = store.create_batch(
         "video", title, payload.model, options["size"],
         placeholder_dir, items, media_type="video", request=options,
     )
-    store.set_output_dir(real_id, _output_directory(VIDEO_OUTPUT_ROOT, task_name, real_id))
+    store.set_output_dir(real_id, _create_output_directory(output_root, task_name, real_id))
     manager.submit(real_id)
     return store.get_batch(real_id)
 
@@ -335,9 +396,42 @@ def get_batch(batch_id: str, page: int = 1, page_size: int = 24):
     return batch
 
 
-def _remove_batch_output(output_dir: str) -> None:
+@app.get("/api/batches/{batch_id}/items/{item_id}/results/{result_index}")
+def get_result_file(batch_id: str, item_id: str, result_index: int):
+    """按任务记录提供结果文件，兼容默认输出目录与用户自选目录。"""
+    if result_index < 0:
+        raise HTTPException(status_code=404, detail="结果不存在")
+    batch = store.get_batch(batch_id)
+    item = store.get_item(batch_id, item_id)
+    if not batch or not item:
+        raise HTTPException(status_code=404, detail="任务或结果不存在")
+    results = item.get("result_paths", [])
+    if result_index >= len(results):
+        raise HTTPException(status_code=404, detail="结果不存在")
+    output_dir = Path(batch["output_dir"]).resolve()
+    result_path = Path(results[result_index])
+    candidate = (output_dir / result_path).resolve()
+    try:
+        candidate.relative_to(output_dir)
+    except ValueError:
+        candidate = Path()
+    # 兼容 v5.3.0 及以前按默认输出根目录保存的相对路径。
+    if not candidate.is_file():
+        legacy_root = VIDEO_OUTPUT_ROOT if batch.get("media_type") == "video" else OUTPUT_ROOT
+        legacy_candidate = (legacy_root / result_path).resolve()
+        try:
+            legacy_candidate.relative_to(legacy_root.resolve())
+        except ValueError:
+            raise HTTPException(status_code=404, detail="结果路径无效")
+        candidate = legacy_candidate
+    if not candidate.is_file():
+        raise HTTPException(status_code=404, detail="结果文件尚不可用")
+    return FileResponse(candidate, filename=candidate.name)
+
+
+def _remove_batch_output(output_dir: str, batch_id: str) -> None:
     """只清理受应用管理的结果目录，避免历史数据污染造成越界删除。"""
-    candidate = _managed_output_directory(output_dir)
+    candidate = _managed_output_directory(output_dir, batch_id)
     if candidate:
         shutil.rmtree(candidate, ignore_errors=True)
 
@@ -350,7 +444,7 @@ def delete_batch(batch_id: str):
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if not batch:
         raise HTTPException(status_code=404, detail="批次不存在")
-    _remove_batch_output(batch["output_dir"])
+    _remove_batch_output(batch["output_dir"], batch_id)
     return {"ok": True, "message": "任务及本地结果已删除"}
 
 
@@ -361,7 +455,7 @@ def reveal_output_directory(batch_id: str):
     batch = store.get_batch(batch_id)
     if not batch:
         raise HTTPException(status_code=404, detail="批次不存在")
-    output_dir = _managed_output_directory(batch["output_dir"])
+    output_dir = _managed_output_directory(batch["output_dir"], batch_id)
     if not output_dir:
         raise HTTPException(status_code=403, detail="结果目录不在应用管理范围内")
     if not output_dir.is_dir():
@@ -444,7 +538,7 @@ def resubmit_failed_items(batch_id: str, payload: ResubmitCreate):
             "retry", title, payload.model, payload.size, placeholder_dir, items,
             request=source_meta,
         )
-        store.set_output_dir(real_id, _output_directory(OUTPUT_ROOT, title, real_id))
+        store.set_output_dir(real_id, _create_output_directory(OUTPUT_ROOT, title, real_id))
     else:
         if payload.seconds is None:
             raise HTTPException(status_code=400, detail="视频重新提交需要指定时长")
@@ -473,7 +567,7 @@ def resubmit_failed_items(batch_id: str, payload: ResubmitCreate):
             "retry", title, payload.model, validated["size"], placeholder_dir, items,
             media_type="video", request={**options, **source_meta},
         )
-        store.set_output_dir(real_id, _output_directory(VIDEO_OUTPUT_ROOT, title, real_id))
+        store.set_output_dir(real_id, _create_output_directory(VIDEO_OUTPUT_ROOT, title, real_id))
 
     manager.submit(real_id)
     return store.get_batch(real_id)

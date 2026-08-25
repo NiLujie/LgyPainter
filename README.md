@@ -23,6 +23,16 @@ LgyPainter 是一个基于 FastAPI 的文生图与文生视频工作台，用于
 
 版本号采用 `主版本号.次版本号.修订号`：不兼容调整递增主版本号，向后兼容的新功能递增次版本号，问题修复和小幅优化递增修订号。
 
+### v5.4.0（2026-08-25）
+
+版本变化：`v5.3.0 → v5.4.0`
+
+- 创建图片或视频任务成功后，创作表单自动恢复为初始状态，便于连续填写下一组 Prompt。
+- 用户填写的任务名称现在直接作为结果目录的最后一级名称；若同级已有同名目录，自动使用 `任务名称 (2)` 等自然序号，避免覆盖旧结果。
+- 图片与视频创作页均可填写自定义绝对输出路径。桌面版提供系统文件夹选择器；浏览器版支持直接输入运行服务所在设备的绝对路径。
+- 任务详情中的预览、下载、打开结果目录和清理逻辑均兼容自定义输出位置；应用只删除带有本批次标记的任务子目录。
+- 任务中心和顶部刷新操作增加进行中状态与完成提示，避免点击后缺少反馈。
+
 ### v5.3.0（2026-08-20）
 
 版本变化：`v5.2.0 → v5.3.0`
@@ -152,7 +162,7 @@ python app.py
 
 ## Windows 桌面版（Beta，封装准备中）
 
-桌面版保留现有工作台界面，但会在独立窗口中运行，不要求用户手动打开浏览器。当前开发版本号为 `desktop-v1.0.0-beta.1`，目标为 Windows 11 x64、当前用户安装；正式安装包将在桌面版验证后提供。
+桌面版保留现有工作台界面，但会在独立窗口中运行，不要求用户手动打开浏览器。当前开发版本号为 `desktop-v1.1.0-beta.1`，目标为 Windows 11 x64、当前用户安装；正式安装包将在桌面版验证后提供。
 
 从源码体验桌面运行时：
 
@@ -168,8 +178,11 @@ python desktop_launcher.py
 ```text
 %LOCALAPPDATA%\LgyPainter\
 ├── config.yaml             # API Key 与并发配置
-├── task_registry.sqlite3   # 任务记录
-└── outputs\                # 图片与视频结果
+└── task_registry.sqlite3   # 任务记录
+
+%USERPROFILE%\Documents\LgyPainter\
+├── 图片\                    # 默认图片结果
+└── 视频\                    # 默认视频结果
 ```
 
 `config.yaml` 以明文保存 API Key，仅适合受信任的当前 Windows 用户环境；请勿把该文件分享或提交至 Git。将来使用安装包时仍会沿用这个数据目录，因此更新程序不会覆盖已有 Key、任务记录和结果文件。
@@ -196,10 +209,10 @@ Set-ExecutionPolicy -Scope Process Bypass
 脚本会创建隔离的构建虚拟环境、安装依赖、运行自动化测试、用 PyInstaller 生成桌面程序，再用 Inno Setup 生成当前用户安装包。最终文件固定在：
 
 ```text
-release\windows\LgyPainter-Desktop-Setup-desktop-v1.0.0-beta.1.exe
+release\windows\LgyPainter-Desktop-Setup-desktop-v1.1.0-beta.1.exe
 ```
 
-安装程序不会要求管理员权限，程序安装到 `%LOCALAPPDATA%\Programs\LgyPainter`；用户数据始终留在 `%LOCALAPPDATA%\LgyPainter`，卸载程序不会删除其中的 Key、任务记录和生成结果。
+安装程序不会要求管理员权限，程序安装到 `%LOCALAPPDATA%\Programs\LgyPainter`；Key 与任务记录保留在 `%LOCALAPPDATA%\LgyPainter`，默认生成结果保留在 `%USERPROFILE%\Documents\LgyPainter`。卸载程序不会删除这些数据。
 
 ## 使用说明
 

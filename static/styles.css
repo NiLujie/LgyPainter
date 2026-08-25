@@ -93,6 +93,7 @@ input:focus, select:focus, textarea:focus { border-color: rgba(31,96,69,.45); bo
 .field-row { display: grid; gap: 12px; }.field-row.three { grid-template-columns: 1.05fr 1fr .62fr; }.field-row.two { grid-template-columns: repeat(2, 1fr); }
 .hidden { display: none !important; }
 .field-hint { display: block; margin: -8px 3px 0; color: var(--muted); font-size: 10px; }
+.path-picker { display: flex; gap: 8px; }.path-picker input { min-width: 0; flex: 1; }.folder-picker { flex: 0 0 auto; padding: 0 11px; font-size: 11px; white-space: nowrap; }.icon-button:disabled, .secondary-button:disabled { cursor: wait; opacity: .68; transform: none; }
 .primary-button, .secondary-button { border: 0; cursor: pointer; border-radius: 14px; font-weight: 600; transition: .2s; }
 .primary-button { width: 100%; min-height: 51px; padding: 0 18px; display: flex; align-items: center; justify-content: space-between; color: white; background: var(--green); box-shadow: 0 13px 26px rgba(31,96,69,.17); }
 .primary-button:hover { background: var(--green-dark); transform: translateY(-1px); }.primary-button:disabled { opacity: .5; cursor: wait; transform: none; }

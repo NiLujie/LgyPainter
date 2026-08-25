@@ -48,6 +48,8 @@ try {
         "--add-data", "config.desktop.example.yaml;.",
         "--collect-all", "webview",
         "--hidden-import", "webview.platforms.edgechromium",
+        "--hidden-import", "tkinter",
+        "--hidden-import", "tkinter.filedialog",
         "--distpath", $DistDir,
         "--workpath", $BuildDir,
         "desktop_launcher.py"
@@ -73,7 +75,7 @@ try {
     & $IsccPath (Join-Path $ProjectRoot "installer\LgyPainter.iss")
     if ($LASTEXITCODE -ne 0) { throw "Inno Setup 编译失败。" }
 
-    $Installer = Join-Path $ReleaseDir "LgyPainter-Desktop-Setup-desktop-v1.0.0-beta.1.exe"
+    $Installer = Join-Path $ReleaseDir "LgyPainter-Desktop-Setup-desktop-v1.1.0-beta.1.exe"
     if (-not (Test-Path $Installer)) { throw "未在预期位置找到安装包：$Installer" }
     Write-Host "`n构建完成：$Installer" -ForegroundColor Green
 }

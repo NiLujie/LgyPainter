@@ -59,6 +59,7 @@
             <div class="video-settings">
               <div class="panel-head"><div><span class="step warm">02</span><h3>设置图片</h3></div></div>
               <label class="field"><span>任务名称</span><input id="imageTitle" type="text" maxlength="80" placeholder="可选，例如：秋季产品概念图"></label>
+              <label class="field"><span>输出位置</span><div class="path-picker"><input id="imageOutputRoot" type="text" placeholder="默认保存位置"><button class="secondary-button folder-picker hidden" id="imageOutputPicker" type="button">选择文件夹</button></div><small class="field-hint">任务名称将直接作为最后一级文件夹；同名任务自动加序号。</small></label>
               <label class="field"><span>模型</span><select id="quickModel"></select></label>
               <label class="field"><span>画布尺寸</span><select id="quickSize"></select></label>
               <label class="field"><span>每条 Prompt 生成</span><div class="number-suffix"><input id="quickCount" type="number" min="1" max="1000" value="1"><span>张</span></div></label>
@@ -85,6 +86,7 @@
             <div class="video-settings">
               <div class="panel-head"><div><span class="step warm">02</span><h3>设置视频</h3></div></div>
               <label class="field"><span>任务名称</span><input id="videoTitle" type="text" maxlength="80" placeholder="可选，例如：新品发布短片"></label>
+              <label class="field"><span>输出位置</span><div class="path-picker"><input id="videoOutputRoot" type="text" placeholder="默认保存位置"><button class="secondary-button folder-picker hidden" id="videoOutputPicker" type="button">选择文件夹</button></div><small class="field-hint">任务名称将直接作为最后一级文件夹；同名任务自动加序号。</small></label>
               <label class="field"><span>模型</span><select id="videoModel"></select></label>
               <div class="field-row two">
                 <label class="field"><span>时长</span><select id="videoSeconds"></select></label>

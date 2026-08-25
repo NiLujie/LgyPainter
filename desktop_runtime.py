@@ -11,7 +11,7 @@ from typing import Any
 
 import yaml
 
-DESKTOP_VERSION = "desktop-v1.0.0-beta.1"
+DESKTOP_VERSION = "desktop-v1.1.0-beta.1"
 APP_DIRECTORY_NAME = "LgyPainter"
 
 DEFAULT_CONFIG: dict[str, Any] = {
@@ -42,6 +42,16 @@ def desktop_data_dir() -> Path:
 
 def config_path(data_dir: Path | None = None) -> Path:
     return (data_dir or desktop_data_dir()) / "config.yaml"
+
+
+def desktop_documents_dir() -> Path:
+    """返回当前用户的文档目录；允许构建和自动化测试覆盖该位置。"""
+    override = os.getenv("LGP_DESKTOP_DOCUMENTS_DIR", "").strip()
+    if override:
+        return Path(override).expanduser()
+    if sys.platform.startswith("win"):
+        return Path(os.getenv("USERPROFILE", Path.home())) / "Documents"
+    return Path.home() / "Documents"
 
 
 def _normalize_keys(value: Any) -> list[str]:
@@ -123,8 +133,8 @@ def apply_environment(config: dict[str, Any], data_dir: Path | None = None, port
         "LGP_DESKTOP_VERSION": DESKTOP_VERSION,
         "LINGGANYA_API_KEYS": json.dumps(normalized["api"]["keys"]),
         "TASK_DB_FILE": str(root / "task_registry.sqlite3"),
-        "DEFAULT_OUTPUT_DIR": str(root / "outputs" / "images"),
-        "DEFAULT_VIDEO_OUTPUT_DIR": str(root / "outputs" / "videos"),
+        "DEFAULT_OUTPUT_DIR": str(desktop_documents_dir() / APP_DIRECTORY_NAME / "图片"),
+        "DEFAULT_VIDEO_OUTPUT_DIR": str(desktop_documents_dir() / APP_DIRECTORY_NAME / "视频"),
         "UPLOAD_DIR": str(root / "runtime_uploads"),
         "APP_HOST": "127.0.0.1",
         "APP_PORT": str(resolved_port),
