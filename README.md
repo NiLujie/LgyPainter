@@ -164,6 +164,8 @@ python app.py
 
 桌面版保留现有工作台界面，但会在独立窗口中运行，不要求用户手动打开浏览器。当前开发版本号为 `desktop-v1.1.0-beta.1`，目标为 Windows 11 x64、当前用户安装；正式安装包将在桌面版验证后提供。
 
+桌面程序与 Windows 快捷方式使用 [logo-goose-desktop.ico](static/logo-goose-desktop.ico)；同名 PNG 文件保留为高分辨率源素材，便于后续界面或宣传图复用。
+
 从源码体验桌面运行时：
 
 ```powershell

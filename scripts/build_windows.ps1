@@ -10,7 +10,7 @@ $Python = Join-Path $VenvDir "Scripts\python.exe"
 $DistDir = Join-Path $ProjectRoot "dist"
 $BuildDir = Join-Path $ProjectRoot "build"
 $ReleaseDir = Join-Path $ProjectRoot "release\windows"
-$IconPath = Join-Path $ProjectRoot "static\favicon.ico"
+$IconPath = Join-Path $ProjectRoot "static\logo-goose-desktop.ico"
 
 function New-BuildVirtualEnvironment {
     if (Get-Command py -ErrorAction SilentlyContinue) {
