@@ -58,17 +58,18 @@ class WebApiTests(unittest.TestCase):
         self.store_patch.stop()
         self.tmp.cleanup()
 
-    def test_config_exposes_fixed_capacity(self):
+    def test_config_exposes_shared_pool_limits(self):
         response = self.client.get("/api/config")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["version"], "5.4.0")
+        self.assertEqual(response.json()["version"], "5.5.0")
         self.assertTrue(response.json()["features"]["task_pagination"])
         self.assertTrue(response.json()["features"]["usage_statistics"])
         limits = response.json()["limits"]
         self.assertEqual(limits["max_active_batches"], 2)
-        self.assertEqual(limits["generation_concurrency_per_batch"], 5)
+        self.assertEqual(limits["global_generation_concurrency"], 0)
+        self.assertIsNone(limits["generation_concurrency_per_batch"])
         self.assertEqual(limits["max_images_per_batch"], 1000)
-        self.assertEqual(limits["video_concurrency_per_batch"], 2)
+        self.assertIsNone(limits["video_concurrency_per_batch"])
         self.assertEqual(limits["max_videos_per_batch"], 50)
         self.assertNotIn("max_reference_image_bytes", limits)
         models = response.json()["video_models"]

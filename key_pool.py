@@ -76,6 +76,19 @@ class KeyPool:
     def __len__(self) -> int:
         return len(self._states)
 
+    def usable_capacity(self) -> int:
+        """返回未禁用、未冷却 Key 的总并发容量。"""
+        now = time.time()
+        with self._condition:
+            return sum(
+                state.max_concurrency for state in self._states
+                if not state.disabled and state.cooldown_until <= now
+            )
+
+    def total_capacity(self) -> int:
+        with self._condition:
+            return sum(state.max_concurrency for state in self._states)
+
     def acquire(self, timeout: float = 30, key_id: str | None = None) -> KeyLease:
         deadline = time.monotonic() + timeout
         with self._condition:

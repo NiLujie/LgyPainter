@@ -32,6 +32,13 @@ class KeyPoolTests(unittest.TestCase):
         with self.assertRaises(KeyPoolError):
             pool.acquire(timeout=10, key_id="key-missing")
 
+    def test_usable_capacity_excludes_cooled_and_disabled_keys(self):
+        pool = KeyPool(["key-a", "key-b"])
+        self.assertEqual(pool.usable_capacity(), 2)
+        lease = pool.acquire()
+        lease.release(False, APIError("limited", status_code=429, retry_after=60))
+        self.assertEqual(pool.usable_capacity(), 1)
+
 
 class TaskStoreTests(unittest.TestCase):
     def test_binding_survives_new_store_instance(self):
@@ -50,6 +57,7 @@ class GenerationServiceTests(unittest.TestCase):
         generation_service.task_store = TaskStore(
             os.path.join(self.tmp.name, "tasks.sqlite3")
         )
+        generation_service._next_retry_at = 0.0
 
     def tearDown(self):
         generation_service.key_pool = self.old_pool
@@ -92,7 +100,9 @@ class GenerationServiceTests(unittest.TestCase):
                 raise APIError("unauthorized", status_code=401)
             return "task-2"
 
-        with patch.object(generation_service, "submit_task", side_effect=submit):
+        with patch.object(generation_service, "submit_task", side_effect=submit), \
+             patch.object(generation_service.time, "sleep") as sleep, \
+             patch.object(generation_service.random, "uniform", return_value=0):
             task_id = generation_service.submit_managed_task(
                 "model", "prompt", "1024x1024"
             )
@@ -100,6 +110,8 @@ class GenerationServiceTests(unittest.TestCase):
         self.assertEqual(task_id, "task-2")
         self.assertEqual(attempted, ["key-a", "key-b"])
         self.assertFalse(generation_service.key_pool.snapshot()[0]["enabled"])
+        sleep.assert_called_once()
+        self.assertGreaterEqual(sleep.call_args.args[0], 1.9)
 
     def test_submission_callback_failure_releases_key(self):
         def fail_callback(*_args):

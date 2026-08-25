@@ -17,11 +17,20 @@ LgyPainter 是一个基于 FastAPI 的文生图与文生视频工作台，用于
 - 本地前端：静态 HTML、CSS 和 JavaScript，无需 Node.js 构建步骤。
 - 访问保护：可选的访问口令，适用于局域网或反向代理部署。
 
-默认容量上限为 2 个活跃批次、图片每批 5 路并发、视频每批 2 路并发；单批最多创建 1000 张图片或 50 个视频。相关参数可以通过环境变量调低，代码层会限制最大值。
+默认最多 5 个活跃批次共享 Key 池；单个批次可使用全部实时可用 Key 容量，多个批次则自动尽量均分，第 6 个批次排队。单批最多创建 1000 张图片或 50 个视频。相关参数可以通过环境变量调低。
 
 ## 版本变更记录
 
 版本号采用 `主版本号.次版本号.修订号`：不兼容调整递增主版本号，向后兼容的新功能递增次版本号，问题修复和小幅优化递增修订号。
+
+### v5.5.0（2026-08-26）
+
+版本变化：`v5.4.0 → v5.5.0`
+
+- 将调度容量改为实时共享 Key 池：只有一个批次时可使用全部可用 Key 容量；最多 5 个活跃批次按可用容量尽量均分，第 6 个批次排队。
+- 新增可选的 `GLOBAL_GENERATION_CONCURRENCY` 安全上限；值为 `0` 时自动采用实时可用 Key 容量。
+- Key 被禁用或冷却时，全局可用并发会自动收缩；恢复后自动重新分配。
+- 提交失败不再立即连续扫描全部 Key：最多尝试 3 个不同 Key，采用指数退避、随机错峰与全局最小重试间隔；`429` 优先遵守服务端的 `Retry-After`。
 
 ### v5.4.0（2026-08-25）
 
@@ -257,10 +266,12 @@ flowchart LR
 | `KEY_MAX_CONCURRENCY` | `1` | 单 Key 同时处理的任务数 |
 | `KEY_ACQUIRE_TIMEOUT_SECONDS` | `600` | 等待可用 Key 的最长时间 |
 | `KEY_COOLDOWN_SECONDS` | `60` | 限流或余额响应后的默认冷却时间 |
-| `MAX_ACTIVE_BATCHES` | `2` | 同时运行的批次数，最大 2 |
-| `BATCH_GENERATION_CONCURRENCY` | `5` | 每个图片批次的并发数，最大 5 |
+| `MAX_ACTIVE_BATCHES` | `5` | 同时参与 Key 池分配的批次数，最大 5 |
+| `GLOBAL_GENERATION_CONCURRENCY` | `0` | `0` 为自动采用 Key 池实时容量；正整数为额外安全上限 |
+| `SUBMISSION_RETRY_MAX_ATTEMPTS` | `3` | 单项提交最多尝试不同 Key 的总次数 |
+| `SUBMISSION_RETRY_BASE_DELAY_SECONDS` | `2` | 换 Key 重试的初始退避秒数，后续指数增长 |
+| `SUBMISSION_RETRY_MIN_SPACING_SECONDS` | `1` | 所有换 Key 重试之间的最小全局间隔秒数 |
 | `MAX_IMAGES_PER_BATCH` | `1000` | 单个图片批次的任务上限 |
-| `VIDEO_GENERATION_CONCURRENCY` | `2` | 每个视频批次的并发数，最大 5 |
 | `MAX_VIDEOS_PER_BATCH` | `50` | 单个视频批次的任务上限 |
 | `VIDEO_POLL_INTERVAL_SECONDS` | `30` | 视频状态查询间隔 |
 | `VIDEO_POLL_MAX_RETRIES` | `120` | 视频状态最大查询次数 |
