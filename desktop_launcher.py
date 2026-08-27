@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+import os
+import sys
 import threading
 import time
 from urllib.request import urlopen
@@ -10,6 +12,13 @@ import uvicorn
 
 from desktop_runtime import DesktopConfigError, apply_environment, config_path, find_available_port, load_config
 from desktop_setup import run_first_run_setup, run_setup
+
+
+def _ensure_stdio() -> None:
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
 
 def _ensure_config() -> dict:
@@ -34,6 +43,7 @@ def _wait_for_server(url: str, timeout_seconds: float = 15) -> None:
 
 
 def main() -> None:
+    _ensure_stdio()
     config = _ensure_config()
     port = find_available_port()
     apply_environment(config, port=port)
@@ -41,7 +51,16 @@ def main() -> None:
     # 必须在 apply_environment 之后导入，确保 app 读取的是 YAML 映射后的路径和 Key 池。
     from app import app
 
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="info"))
+    server = uvicorn.Server(
+        uvicorn.Config(
+            app,
+            host="127.0.0.1",
+            port=port,
+            log_level="info",
+            log_config=None,
+            access_log=False,
+        )
+    )
     thread = threading.Thread(target=server.run, name="lgyptainter-server", daemon=True)
     thread.start()
     url = f"http://127.0.0.1:{port}"
