@@ -45,6 +45,18 @@ class VideoModelTests(unittest.TestCase):
                 generate_audio=True,
             )
 
+    def test_kling_payload_accepts_fps(self):
+        payload = build_video_payload(
+            model="KlingO3", prompt="test", seconds=12, size="16:9", fps=24,
+        )
+        self.assertEqual(payload["fps"], 24)
+        self.assertEqual(payload["seconds"], 12)
+
+    def test_resolution_priced_model_requires_resolution(self):
+        with self.assertRaisesRegex(ValueError, "分辨率"):
+            build_video_payload(
+                model="SD-2.5", prompt="test", seconds=10, size="16:9")
+
 class VideoClientTests(unittest.TestCase):
     def test_submit_reads_task_id(self):
         response = Mock(status_code=200)

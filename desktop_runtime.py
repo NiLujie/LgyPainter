@@ -11,7 +11,7 @@ from typing import Any
 
 import yaml
 
-DESKTOP_VERSION = "desktop-v1.2.0-beta.1"
+DESKTOP_VERSION = "desktop-v1.3.0-beta.1"
 APP_DIRECTORY_NAME = "LgyPainter"
 
 DEFAULT_CONFIG: dict[str, Any] = {

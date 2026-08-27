@@ -2,7 +2,7 @@
 ; 由 scripts/build_windows.ps1 调用 Inno Setup 编译。
 
 #define AppName "LgyPainter Desktop"
-#define AppVersion "desktop-v1.2.0-beta.1"
+#define AppVersion "desktop-v1.3.0-beta.1"
 #define AppPublisher "倪璐杰"
 #define AppExeName "LgyPainter.exe"
 

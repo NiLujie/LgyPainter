@@ -79,7 +79,7 @@ function switchView(name) {
 
 function fillVideoModels() {
   const select = $("#videoModel");
-  const groups = {seedance2:"Seedance 2", sora:"Sora", gemini:"Gemini", veo:"Veo", grok:"Grok"};
+  const groups = {seedance2:"Seedance 2", sora:"Sora", gemini:"Gemini", veo:"Veo", grok:"Grok", kling:"Kling", minimax:"MiniMax", sd:"SD"};
   select.innerHTML = Object.entries(groups).map(([family, label]) => {
     const options = Object.entries(state.config.video_models)
       .filter(([, capability]) => capability.family === family)
@@ -101,20 +101,29 @@ function updateVideoModelFields() {
   const resolutions = capability.resolutions || [];
   $("#videoResolutionField").classList.toggle("hidden", !resolutions.length);
   $("#videoResolution").innerHTML = resolutions.map(value => `<option value="${value}">${value}</option>`).join("");
+  const fps = capability.fps || [];
+  $("#videoFpsField").classList.toggle("hidden", !fps.length);
+  $("#videoFps").innerHTML = fps.map(value => `<option value="${value}">${value} fps</option>`).join("");
   const seedance = capability.family === "seedance2";
   $("#videoAudioField").classList.toggle("hidden", !seedance);
   if (!seedance) $("#videoGenerateAudio").checked = false;
   const secondsText = Array.isArray(capability.seconds)
     ? capability.seconds.join(" / ")
     : `${capability.seconds.min}–${capability.seconds.max}`;
-  $("#videoCapabilityText").innerHTML = `<span>${escapeHtml(capability.label)}</span><p>${secondsText} 秒 · ${escapeHtml(capability.sizes.join(" / "))}${seedance ? " · 可生成音频" : ""}</p>`;
+  const price = capability.price ? ` · ${escapeHtml(capability.price)}` : "";
+  $("#videoCapabilityText").innerHTML = `<span>${escapeHtml(capability.label)}</span><p>${secondsText} 秒 · ${escapeHtml(capability.sizes.join(" / "))}${fps.length ? ` · ${fps[0]}–${fps.at(-1)} fps` : ""}${seedance ? " · 可生成音频" : ""}${price}</p>`;
   updateVideoEstimate();
 }
 
 function fillModels(modelSelect, sizeSelect) {
-  modelSelect.innerHTML = Object.keys(state.config.models).map(model => `<option value="${escapeHtml(model)}">${escapeHtml(model)}</option>`).join("");
+  const imageModels = state.config.image_models || {};
+  modelSelect.innerHTML = Object.keys(state.config.models).map(model => `<option value="${escapeHtml(model)}">${escapeHtml(imageModels[model]?.label || model)}</option>`).join("");
   const update = () => {
     sizeSelect.innerHTML = state.config.models[modelSelect.value].map(size => `<option value="${size}">${size}</option>`).join("");
+    const model = imageModels[modelSelect.value];
+    $("#imageCapabilityText").innerHTML = model
+      ? `<span>${escapeHtml(model.label)}</span><p>${escapeHtml(model.price || "价格待补充")}</p>`
+      : "";
   };
   modelSelect.addEventListener("change", update);
   update();
@@ -258,10 +267,12 @@ function refreshRetryVideoFields(batch) {
   const request = batch.request || {};
   const seconds = Array.isArray(capability.seconds) ? capability.seconds : Array.from({length: capability.seconds.max - capability.seconds.min + 1}, (_, index) => capability.seconds.min + index);
   const resolution = capability.resolutions || [];
+  const fps = capability.fps || [];
   const size = capability.sizes.includes(request.size || batch.size) ? (request.size || batch.size) : capability.sizes[0];
   const duration = seconds.includes(request.seconds) ? request.seconds : seconds[0];
   const resolutionValue = resolution.includes(request.resolution) ? request.resolution : resolution[0];
-  $("#retryVideoFields").innerHTML = `<div class="field-row two"><label class="field"><span>时长</span><select id="retrySeconds">${optionList(seconds, duration)}</select></label><label class="field"><span>画面尺寸</span><select id="retrySize">${optionList(capability.sizes, size)}</select></label></div>${resolution.length ? `<label class="field"><span>分辨率</span><select id="retryResolution">${optionList(resolution, resolutionValue)}</select></label>` : ""}${capability.family === "seedance2" ? `<label class="field toggle-field"><span>生成音频</span><span class="toggle-line"><input id="retryGenerateAudio" type="checkbox" ${request.generate_audio ? "checked" : ""}><b>随视频生成音频</b></span></label>` : ""}`;
+  const fpsValue = fps.includes(request.fps) ? request.fps : fps[0];
+  $("#retryVideoFields").innerHTML = `<div class="field-row two"><label class="field"><span>时长</span><select id="retrySeconds">${optionList(seconds, duration)}</select></label><label class="field"><span>画面尺寸</span><select id="retrySize">${optionList(capability.sizes, size)}</select></label></div>${resolution.length ? `<label class="field"><span>分辨率</span><select id="retryResolution">${optionList(resolution, resolutionValue)}</select></label>` : ""}${fps.length ? `<label class="field"><span>帧率</span><select id="retryFps">${optionList(fps, fpsValue)}</select></label>` : ""}${capability.family === "seedance2" ? `<label class="field toggle-field"><span>生成音频</span><span class="toggle-line"><input id="retryGenerateAudio" type="checkbox" ${request.generate_audio ? "checked" : ""}><b>随视频生成音频</b></span></label>` : ""}`;
 }
 
 function showRetryEditor(batch) {
@@ -286,6 +297,7 @@ async function submitResubmit(event, batch) {
     if (batch.media_type === "video") {
       payload.seconds = Number($("#retrySeconds").value);
       payload.resolution = $("#retryResolution")?.value || "";
+      payload.fps = Number($("#retryFps")?.value) || null;
       payload.generate_audio = $("#retryGenerateAudio")?.checked || false;
     }
     const created = await api(`/api/batches/${batch.id}/resubmit`, {method:"POST", body:JSON.stringify(payload)});
@@ -416,6 +428,7 @@ async function submitVideo(event) {
       prompt:"", prompts,
       count_per_prompt:Number($("#videoCount").value), seconds:Number($("#videoSeconds").value),
       size:$("#videoSize").value, resolution:$("#videoResolution").value || "",
+      fps: Number($("#videoFps")?.value) || null,
       output_root:$("#videoOutputRoot").value.trim(),
     };
     if (capability.family === "seedance2") {

@@ -32,7 +32,7 @@ from batch_store import BatchStore
 from config import (
     APP_ACCESS_TOKEN, APP_HOST, APP_PORT,
     DEFAULT_OUTPUT_DIR, DEFAULT_VIDEO_OUTPUT_DIR, GLOBAL_GENERATION_CONCURRENCY, MAX_ACTIVE_BATCHES,
-    MAX_IMAGES_PER_BATCH, MAX_VIDEOS_PER_BATCH, MODEL_SIZES, TASK_DB_FILE,
+    IMAGE_MODELS, MAX_IMAGES_PER_BATCH, MAX_VIDEOS_PER_BATCH, MODEL_SIZES, TASK_DB_FILE,
     UPLOAD_DIR, ENABLE_REVEAL_OUTPUT_DIR,
     DESKTOP_MODE, DESKTOP_VERSION,
 )
@@ -67,7 +67,7 @@ async def lifespan(_app: FastAPI):
     manager.shutdown()
 
 
-APP_VERSION = DESKTOP_VERSION if DESKTOP_MODE else "5.5.0"
+APP_VERSION = DESKTOP_VERSION if DESKTOP_MODE else "5.6.0"
 APP_NAME = "LgyPainter Desktop" if DESKTOP_MODE else "LgyPainter"
 app = FastAPI(title=APP_NAME, version=APP_VERSION, lifespan=lifespan)
 app.mount("/assets", StaticFiles(directory=STATIC_DIR), name="assets")
@@ -116,6 +116,7 @@ class VideoBatchCreate(BaseModel):
     seconds: int = Field(ge=1, le=60)
     size: str = ""
     resolution: str = ""
+    fps: int | None = Field(default=None, ge=1, le=60)
     generate_audio: bool | None = None
     output_root: str = Field(default="", max_length=1024)
 
@@ -136,6 +137,7 @@ class ResubmitCreate(BaseModel):
     count_per_item: int = Field(default=1, ge=1, le=1000)
     seconds: int | None = Field(default=None, ge=1, le=60)
     resolution: str = ""
+    fps: int | None = Field(default=None, ge=1, le=60)
     generate_audio: bool | None = None
 
 
@@ -172,12 +174,13 @@ def _build_video_items(payload: VideoBatchCreate) -> tuple[list[dict], dict]:
     options = {
         "seconds": payload.seconds,
         "resolution": payload.resolution.strip(),
+        "fps": payload.fps,
         "generate_audio": payload.generate_audio,
     }
     validated = build_video_payload(
         model=payload.model, prompt=prompts[0], seconds=payload.seconds,
         size=payload.size, resolution=payload.resolution,
-        generate_audio=payload.generate_audio,
+        generate_audio=payload.generate_audio, fps=payload.fps,
     )
     options["size"] = validated["size"]
     items = [
@@ -203,6 +206,7 @@ def get_config():
         "app_name": APP_NAME,
         "version": APP_VERSION,
         "models": MODEL_SIZES,
+        "image_models": IMAGE_MODELS,
         "video_models": public_video_models(),
         "auth_required": bool(APP_ACCESS_TOKEN),
         "features": {
@@ -548,6 +552,7 @@ def resubmit_failed_items(batch_id: str, payload: ResubmitCreate):
                 model=payload.model, prompt=source_items[0]["prompt"],
                 seconds=payload.seconds, size=payload.size,
                 resolution=payload.resolution, generate_audio=payload.generate_audio,
+                fps=payload.fps,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -555,6 +560,7 @@ def resubmit_failed_items(batch_id: str, payload: ResubmitCreate):
             "seconds": payload.seconds,
             "size": validated["size"],
             "resolution": payload.resolution.strip(),
+            "fps": payload.fps,
             "generate_audio": payload.generate_audio,
         }
         items = [

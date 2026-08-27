@@ -10,7 +10,8 @@ LgyPainter 是一个基于 FastAPI 的文生图与文生视频工作台，用于
 
 - API Key 池：轮换使用多个 Key，并记录占用、冷却和禁用状态。
 - 图片任务：支持单条 Prompt 和 Prompt 批量。
-- 视频任务：只展示支持纯文本生成的 Sora、Gemini Omni、Veo、Grok 和 Seedance 2 模型。
+- 模型目录：图片与视频模型统一由能力表管理，创作页会显示当前模型的参考价格与可用参数。
+- 视频任务：使用统一异步视频接口，支持 Sora、Gemini Omni、Veo、Grok、Seedance 2、Kling、MiniMax 和 SD 模型。
 - 后台执行：页面关闭后，任务仍由 Python 服务继续处理。
 - 任务管理：查看进度、停止未提交项、重试失败项和下载结果。
 - 状态持久化：批次、子任务和供应商任务 ID 保存到 SQLite。
@@ -22,6 +23,16 @@ LgyPainter 是一个基于 FastAPI 的文生图与文生视频工作台，用于
 ## 版本变更记录
 
 版本号采用 `主版本号.次版本号.修订号`：不兼容调整递增主版本号，向后兼容的新功能递增次版本号，问题修复和小幅优化递增修订号。
+
+### v5.6.0（2026-08-28）
+
+版本变化：`v5.5.0 → v5.6.0`
+
+- 新增统一模型目录 [`models.md`](models.md)，集中记录图片与视频模型 ID、价格、调用方式和参数。
+- 图片创作新增 `nano_banana_2` 与 `nano_banana_pro`；模型选择后展示参考价格。
+- 视频创作新增 Kling、MiniMax 和 SD 系列模型能力配置，继续复用统一的异步视频提交、查询与下载链路。
+- 视频模型可按能力配置显示分辨率和帧率；任务重提同样支持这些参数。
+- 图片和视频模型均在创作页显示参考价格，价格只用于展示，不参与本地计费。
 
 ### v5.5.0（2026-08-26）
 
@@ -171,7 +182,7 @@ python app.py
 
 ## Windows 桌面版（Beta，封装准备中）
 
-桌面版保留现有工作台界面，但会在独立窗口中运行，不要求用户手动打开浏览器。当前开发版本号为 `desktop-v1.2.0-beta.1`，目标为 Windows 11 x64、当前用户安装；正式安装包将在桌面版验证后提供。
+桌面版保留现有工作台界面，但会在独立窗口中运行，不要求用户手动打开浏览器。当前开发版本号为 `desktop-v1.3.0-beta.1`，目标为 Windows 11 x64、当前用户安装；正式安装包将在桌面版验证后提供。
 
 桌面程序与 Windows 快捷方式使用 [logo-goose-desktop.ico](static/logo-goose-desktop.ico)；同名 PNG 是基于现有 `logo-goose.png` 制作的透明圆角版本，图案内容保持一致。
 
@@ -220,7 +231,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 脚本会创建隔离的构建虚拟环境、安装依赖、运行自动化测试、用 PyInstaller 生成桌面程序，再用 Inno Setup 生成当前用户安装包。最终文件固定在：
 
 ```text
-release\windows\LgyPainter-Desktop-Setup-desktop-v1.2.0-beta.1.exe
+release\windows\LgyPainter-Desktop-Setup-desktop-v1.3.0-beta.1.exe
 ```
 
 安装程序不会要求管理员权限，程序安装到 `%LOCALAPPDATA%\Programs\LgyPainter`；Key 与任务记录保留在 `%LOCALAPPDATA%\LgyPainter`，默认生成结果保留在 `%USERPROFILE%\Documents\LgyPainter`。卸载程序不会删除这些数据。

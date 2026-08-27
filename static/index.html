@@ -61,9 +61,10 @@
               <label class="field"><span>任务名称</span><input id="imageTitle" type="text" maxlength="80" placeholder="可选，例如：秋季产品概念图"></label>
               <label class="field"><span>输出位置</span><div class="path-picker"><input id="imageOutputRoot" type="text" placeholder="默认保存位置"><button class="secondary-button folder-picker hidden" id="imageOutputPicker" type="button">选择文件夹</button></div><small class="field-hint">任务名称将直接作为最后一级文件夹；同名任务自动加序号。</small></label>
               <label class="field"><span>模型</span><select id="quickModel"></select></label>
+              <div class="model-capability" id="imageCapabilityText"></div>
               <label class="field"><span>画布尺寸</span><select id="quickSize"></select></label>
               <label class="field"><span>每条 Prompt 生成</span><div class="number-suffix"><input id="quickCount" type="number" min="1" max="1000" value="1"><span>张</span></div></label>
-              <div class="capacity-note"><span>⚡</span><p><strong>图片调度</strong><br>单批最多 5 路并发、1000 张图片；页面关闭后任务继续运行。</p></div>
+              <div class="capacity-note"><span>⚡</span><p><strong>图片调度</strong><br>自动共享 Key 池可用容量，单批最多 1000 张；页面关闭后任务继续运行。</p></div>
               <button class="primary-button" type="submit"><span>创建图片任务</span><b>→</b></button>
             </div>
           </div>
@@ -93,10 +94,11 @@
                 <label class="field"><span>画面尺寸</span><select id="videoSize"></select></label>
               </div>
               <label class="field hidden" id="videoResolutionField"><span>分辨率</span><select id="videoResolution"></select></label>
+              <label class="field hidden" id="videoFpsField"><span>帧率</span><select id="videoFps"></select></label>
               <label class="field toggle-field hidden" id="videoAudioField"><span>生成音频</span><span class="toggle-line"><input id="videoGenerateAudio" type="checkbox"><b>随视频生成音频</b></span></label>
               <label class="field"><span>每条 Prompt 生成</span><div class="number-suffix"><input id="videoCount" type="number" min="1" max="50" value="1"><span>个</span></div></label>
               <div class="model-capability" id="videoCapabilityText"></div>
-              <div class="capacity-note"><span>▶</span><p><strong>视频调度</strong><br>默认每批 2 路并发；提交后关闭页面不会停止任务。</p></div>
+              <div class="capacity-note"><span>▶</span><p><strong>视频调度</strong><br>自动共享 Key 池可用容量；提交后关闭页面不会停止任务。</p></div>
               <button class="primary-button" type="submit"><span>创建视频任务</span><b>→</b></button>
             </div>
           </div>
