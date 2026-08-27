@@ -179,6 +179,7 @@ class BatchManager:
                 seconds=options.get("seconds", ""), size=batch["size"],
                 resolution=options.get("resolution", ""),
                 generate_audio=options.get("generate_audio"),
+                fps=options.get("fps"),
             )
             task_id, results, _message = generate_video_and_wait(
                 payload, batch["output_dir"], on_submitted=on_submitted)

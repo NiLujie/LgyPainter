@@ -61,7 +61,7 @@ class WebApiTests(unittest.TestCase):
     def test_config_exposes_shared_pool_limits(self):
         response = self.client.get("/api/config")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["version"], "5.5.0")
+        self.assertEqual(response.json()["version"], "5.6.0")
         self.assertTrue(response.json()["features"]["task_pagination"])
         self.assertTrue(response.json()["features"]["usage_statistics"])
         limits = response.json()["limits"]
@@ -76,6 +76,11 @@ class WebApiTests(unittest.TestCase):
         self.assertNotIn("veo_3_1_fast_fl_hd", models)
         self.assertNotIn("grok-imagine-video-1.5-preview", models)
         self.assertNotIn("grok-video-1.5-special", models)
+        self.assertIn("KlingO3", models)
+        self.assertEqual(models["KlingO3"]["price"], "¥3.00 / 次")
+        image_models = response.json()["image_models"]
+        self.assertIn("nano_banana_2", image_models)
+        self.assertEqual(image_models["gpt-image-2"]["price"], "¥0.04 / 次")
 
     def test_reference_fields_are_rejected(self):
         image_response = self.client.post("/api/batches", json={

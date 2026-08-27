@@ -36,17 +36,35 @@ LINGGANYA_BASE_URL = os.getenv("LINGGANYA_BASE_URL", "https://www.lingganyaapi.c
 LINGGANYA_VIDEO_BASE_URL = os.getenv(
     "LINGGANYA_VIDEO_BASE_URL", "https://www.lingganyaapi.com/v1/videos")
 
-# ---- 模型尺寸 ----
-MODEL_SIZES: dict[str, list[str]] = {
-    "gpt-image-2": ["1024x1024", "1536x1024", "1920x1080"],
-    "gpt-image-2-special": [
+# ---- 图片模型能力与价格 ----
+IMAGE_MODELS: dict[str, dict[str, object]] = {
+    "gpt-image-2": {
+        "label": "GPT Image 2", "sizes": ["1024x1024", "1536x1024", "1920x1080"],
+        "price": "¥0.04 / 次",
+    },
+    "gpt-image-2-special": {
+        "label": "GPT Image 2 Special", "sizes": [
         "1024x576", "576x1024", "1024x1024", "1920x1080", "2048x1152",
         "1080x1920", "1152x2048", "2048x2048", "3840x2160", "4096x2304",
         "2160x3840", "2304x4096", "4096x4096"
-    ],
-    "gpt-image-2-4k": [
-        "3840x2160", "4096x2304", "2160x3840", "2304x4096", "4096x4096"
-    ]
+        ], "price": "¥0.80 / 次",
+    },
+    "gpt-image-2-4k": {
+        "label": "GPT Image 2 4K", "sizes": [
+            "3840x2160", "4096x2304", "2160x3840", "2304x4096", "4096x4096"
+        ], "price": "¥0.14 / 次",
+    },
+    "nano_banana_2": {
+        "label": "Nano Banana 2", "sizes": ["1024x1024"],
+        "price": "1K ¥0.18 · 2K ¥0.26 · 4K ¥0.26 / 次",
+    },
+    "nano_banana_pro": {
+        "label": "Nano Banana Pro", "sizes": ["1024x1024"],
+        "price": "1K ¥0.18 · 2K ¥0.26 · 4K ¥0.26 / 次",
+    },
+}
+MODEL_SIZES: dict[str, list[str]] = {
+    model: list(spec["sizes"]) for model, spec in IMAGE_MODELS.items()
 }
 
 # ---- 本地存储 ----
