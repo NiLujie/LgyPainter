@@ -1,0 +1,8 @@
+{
+  "framework": "vanilla-html-css-javascript",
+  "font_stack": "system Chinese and Apple font stack",
+  "palette": "custom green-goose palette",
+  "motion": "css-only",
+  "spacing": "existing responsive CSS",
+  "scanned_at": "2026-08-29"
+}
