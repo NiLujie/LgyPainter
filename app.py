@@ -66,7 +66,7 @@ async def lifespan(_app: FastAPI):
     manager.shutdown()
 
 
-app = FastAPI(title="LgyPainter", version="5.6.0", lifespan=lifespan)
+app = FastAPI(title="LgyPainter", version="5.6.1", lifespan=lifespan)
 app.mount("/assets", StaticFiles(directory=STATIC_DIR), name="assets")
 app.mount("/generated", StaticFiles(directory=OUTPUT_ROOT), name="generated")
 app.mount("/generated-videos", StaticFiles(directory=VIDEO_OUTPUT_ROOT), name="generated-videos")
@@ -201,7 +201,7 @@ def index():
 def get_config():
     return {
         "app_name": "LgyPainter",
-        "version": "5.6.0",
+        "version": "5.6.1",
         "models": MODEL_SIZES,
         "image_models": IMAGE_MODELS,
         "video_models": public_video_models(),
