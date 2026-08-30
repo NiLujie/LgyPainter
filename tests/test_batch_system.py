@@ -53,9 +53,9 @@ class BatchStoreTests(unittest.TestCase):
 
     def test_interrupted_video_resumes_existing_provider_task(self):
         batch_id = self.store.create_batch(
-            "video", "resume", "sora-2", "16:9", self.tmp.name,
-            [{"prompt": "video", "options": {"seconds": 4}}],
-            media_type="video", request={"seconds": 4},
+            "video", "resume", "gemini_omni_flash", "16:9", self.tmp.name,
+            [{"prompt": "video", "options": {"seconds": 10}}],
+            media_type="video", request={"seconds": 10},
         )
         item = self.store.list_items(batch_id)[0]
         self.store.set_batch_status(batch_id, "running")
@@ -148,13 +148,13 @@ class BatchConcurrencyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             store = BatchStore(os.path.join(tmp, "legacy-video.sqlite3"))
             batch_id = store.create_batch(
-                "video", "legacy video", "sora-2", "16:9", tmp,
+                "video", "legacy video", "gemini_omni_flash", "16:9", tmp,
                 [{
                     "prompt": "old submitted video",
                     "references": ["old-reference.png"],
-                    "options": {"seconds": 4},
+                    "options": {"seconds": 10},
                 }],
-                media_type="video", request={"seconds": 4},
+                media_type="video", request={"seconds": 10},
             )
             item = store.list_items(batch_id)[0]
             store.bind_provider_task(item["id"], "provider-video", "key-bound")
@@ -183,10 +183,10 @@ class BatchConcurrencyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             store = BatchStore(os.path.join(tmp, "video.sqlite3"))
             batch_id = store.create_batch(
-                "video", "video concurrency", "sora-2", "16:9", tmp,
-                [{"prompt": f"video {index}", "options": {"seconds": 4}}
+                "video", "video concurrency", "gemini_omni_flash", "16:9", tmp,
+                [{"prompt": f"video {index}", "options": {"seconds": 10}}
                  for index in range(6)],
-                media_type="video", request={"seconds": 4},
+                media_type="video", request={"seconds": 10},
             )
             manager = BatchManager(store)
             active = 0

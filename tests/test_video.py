@@ -41,7 +41,7 @@ class VideoModelTests(unittest.TestCase):
     def test_standard_model_rejects_seedance_options(self):
         with self.assertRaisesRegex(ValueError, "Seedance"):
             build_video_payload(
-                model="sora-2", prompt="test", seconds=4, size="16:9",
+                model="gemini_omni_flash", prompt="test", seconds=10, size="16:9",
                 generate_audio=True,
             )
 
@@ -63,7 +63,7 @@ class VideoClientTests(unittest.TestCase):
         response.json.return_value = {"task_id": "task-video", "status": "queued"}
         with patch.object(video_client.requests, "post", return_value=response) as request:
             task_id = video_client.submit_video_task(
-                "secret", {"model": "sora-2", "prompt": "test"})
+                "secret", {"model": "gemini_omni_flash", "prompt": "test"})
         self.assertEqual(task_id, "task-video")
         self.assertEqual(request.call_args.kwargs["headers"]["Authorization"], "Bearer secret")
 
@@ -102,7 +102,7 @@ class ManagedVideoLifecycleTests(unittest.TestCase):
                  patch.object(generation_service, "poll_video_task", side_effect=poll), \
                  patch.object(generation_service, "fetch_video_result", side_effect=fetch):
                 task_id, results, _ = generation_service.generate_video_and_wait(
-                    {"model": "sora-2", "prompt": "test"}, tmp)
+                    {"model": "gemini_omni_flash", "prompt": "test"}, tmp)
 
             self.assertEqual(task_id, "task-video")
             self.assertEqual(len(results), 1)

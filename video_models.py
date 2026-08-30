@@ -23,15 +23,6 @@ def _fixed_model(label: str, family: str, seconds: list[int] | dict[str, int],
 
 
 VIDEO_MODELS: dict[str, dict[str, Any]] = {
-    "sora-2": _fixed_model(
-        "Sora 2", "sora", [4, 8, 12],
-        ["16:9", "9:16", "1280x720", "720x1280"]),
-    "sora-2-pro": _fixed_model(
-        "Sora 2 Pro", "sora", [12],
-        ["16:9", "9:16", "1792x1024", "1024x1792"]),
-    "sora-2-vip": _fixed_model(
-        "Sora 2 VIP", "sora", [12],
-        ["16:9", "9:16", "19:6", "1280x720", "720x1280"]),
     "gemini_omni_flash": _fixed_model(
         "Gemini Omni Flash", "gemini", [10],
         ["16:9", "9:16", "1920x1080", "1080x1920"], price="¥0.11 / 秒"),
@@ -47,7 +38,8 @@ VIDEO_MODELS: dict[str, dict[str, Any]] = {
         ["16:9", "9:16", "1920x1080", "1080x1920"]),
     "grok-image-video-special": _fixed_model(
         "Grok Image Video Special", "grok", [10, 15],
-        ["16:9", "9:16", "1:1", "1280x720", "720x1280", "1024x1024"]),
+        ["16:9", "9:16", "1:1", "1280x720", "720x1280", "1024x1024"],
+        price="¥1.80 / 次"),
     "KlingO3": _fixed_model(
         "Kling O3", "kling", {"min": 1, "max": 60}, ["16:9"],
         price="¥3.00 / 次", fps=list(range(8, 61))),
@@ -56,12 +48,12 @@ VIDEO_MODELS: dict[str, dict[str, Any]] = {
         price="480p ¥0.16 · 720p ¥0.25 · 1080p ¥0.32 · 2K ¥0.42 / 秒",
         resolutions=["480p", "720p", "1080p", "2K"]),
     "SD-2.0-15s": _fixed_model(
-        "SD 2.0 15s", "sd", [15], ["16:9"], price="720p ¥3.30 / 秒",
+        "Seedance 2.0 15s", "seedance", [15], ["16:9"], price="720p ¥3.30 / 秒",
         resolutions=["720p"]),
     "sd-2.0-mini": _fixed_model(
-        "SD 2.0 Mini", "sd", [10], ["16:9"]),
+        "Seedance 2.0 Mini", "seedance", [10], ["16:9"], price="¥0.20 / 秒"),
     "SD-2.5": _fixed_model(
-        "SD 2.5", "sd", [10], ["16:9"],
+        "Seedance 2.5", "seedance", [10], ["16:9"],
         price="480p ¥0.74 · 720p ¥1.15 / 秒", resolutions=["480p", "720p"]),
 }
 
@@ -69,13 +61,14 @@ VIDEO_MODELS: dict[str, dict[str, Any]] = {
 def _add_seedance(model: str, label: str, resolutions: list[str]) -> None:
     VIDEO_MODELS[model] = {
         "label": label,
-        "family": "seedance2",
+        "family": "seedance",
         "seconds": {"min": 5, "max": 15},
         "sizes": SEEDANCE_SIZES,
         "default_size": "16:9",
         "resolutions": resolutions,
         "fps": [],
         "price": "价格待补充",
+        "supports_generate_audio": True,
     }
 
 
@@ -143,7 +136,7 @@ def build_video_payload(
     elif fps is not None:
         raise ValueError("所选模型不支持帧率参数")
 
-    if capability["family"] != "seedance2":
+    if not capability.get("supports_generate_audio", False):
         if generate_audio:
             raise ValueError("所选模型不支持 Seedance 生成音频参数")
         return payload

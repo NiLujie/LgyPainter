@@ -61,7 +61,7 @@ class WebApiTests(unittest.TestCase):
     def test_config_exposes_shared_pool_limits(self):
         response = self.client.get("/api/config")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["version"], "5.6.1")
+        self.assertEqual(response.json()["version"], "5.6.2")
         self.assertTrue(response.json()["features"]["task_pagination"])
         self.assertTrue(response.json()["features"]["usage_statistics"])
         limits = response.json()["limits"]
@@ -76,11 +76,15 @@ class WebApiTests(unittest.TestCase):
         self.assertNotIn("veo_3_1_fast_fl_hd", models)
         self.assertNotIn("grok-imagine-video-1.5-preview", models)
         self.assertNotIn("grok-video-1.5-special", models)
+        self.assertNotIn("sora-2", models)
         self.assertIn("KlingO3", models)
         self.assertEqual(models["KlingO3"]["price"], "¥3.00 / 次")
+        self.assertEqual(models["grok-image-video-special"]["price"], "¥1.80 / 次")
+        self.assertEqual(models["sd-2.0-mini"]["price"], "¥0.20 / 秒")
         image_models = response.json()["image_models"]
         self.assertIn("nano_banana_2", image_models)
         self.assertEqual(image_models["gpt-image-2"]["price"], "¥0.04 / 次")
+        self.assertEqual(image_models["gpt-image-2-special"]["price"], "¥0.08 / 次")
 
     def test_reference_fields_are_rejected(self):
         image_response = self.client.post("/api/batches", json={
@@ -93,9 +97,9 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(image_response.status_code, 422)
 
         video_response = self.client.post("/api/video-batches", json={
-            "model": "sora-2",
+            "model": "gemini_omni_flash",
             "prompt": "a small orange cat",
-            "seconds": 4,
+            "seconds": 10,
             "size": "16:9",
             "reference_videos": ["https://example.com/cat.mp4"],
         })
@@ -196,9 +200,9 @@ class WebApiTests(unittest.TestCase):
 
     def test_resubmit_video_uses_new_parameters_and_records_source(self):
         source_id = self.store.create_batch(
-            "video", "原视频", "sora-2", "16:9", self.tmp.name,
-            [{"prompt": "a night city", "options": {"seconds": 4, "size": "16:9"}}],
-            media_type="video", request={"seconds": 4, "size": "16:9"},
+            "video", "原视频", "gemini_omni_flash", "16:9", self.tmp.name,
+            [{"prompt": "a night city", "options": {"seconds": 10, "size": "16:9"}}],
+            media_type="video", request={"seconds": 10, "size": "16:9"},
         )
         item = self.store.list_items(source_id)[0]
         self.store.set_item_running(item["id"])
@@ -271,9 +275,9 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(prompts, ["云海中的帆船", "雨夜霓虹街道"])
 
         response = self.client.post("/api/video-batches", json={
-            "model": "sora-2",
+            "model": "gemini_omni_flash",
             "prompts": prompts,
-            "seconds": 4,
+            "seconds": 10,
             "size": "16:9",
         })
         self.assertEqual(response.status_code, 200, response.text)
