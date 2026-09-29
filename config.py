@@ -39,28 +39,16 @@ LINGGANYA_VIDEO_BASE_URL = os.getenv(
 # ---- 图片模型能力与价格 ----
 IMAGE_MODELS: dict[str, dict[str, object]] = {
     "gpt-image-2": {
-        "label": "GPT Image 2", "sizes": ["1024x1024", "1536x1024", "1920x1080"],
-        "price": "¥0.04 / 次",
+        "label": "GPT Image 2", "sizes": ["1024x1024"],
+        "price": "¥0.028 / 次",
     },
     "gpt-image-2-special": {
-        "label": "GPT Image 2 Special", "sizes": [
-        "1024x576", "576x1024", "1024x1024", "1920x1080", "2048x1152",
-        "1080x1920", "1152x2048", "2048x2048", "3840x2160", "4096x2304",
-        "2160x3840", "2304x4096", "4096x4096"
-        ], "price": "¥0.08 / 次",
+        "label": "GPT Image 2 Special", "sizes": ["1024x1024"],
+        "price": "¥0.04 / 次",
     },
-    "gpt-image-2-4k": {
-        "label": "GPT Image 2 4K", "sizes": [
-            "3840x2160", "4096x2304", "2160x3840", "2304x4096", "4096x4096"
-        ], "price": "¥0.14 / 次",
-    },
-    "nano_banana_2": {
-        "label": "Nano Banana 2", "sizes": ["1024x1024"],
-        "price": "1K ¥0.18 · 2K ¥0.26 · 4K ¥0.26 / 次",
-    },
-    "nano_banana_pro": {
-        "label": "Nano Banana Pro", "sizes": ["1024x1024"],
-        "price": "1K ¥0.18 · 2K ¥0.26 · 4K ¥0.26 / 次",
+    "gpt-image-2.5": {
+        "label": "GPT Image 2.5", "sizes": ["1024x1024"],
+        "price": "¥0.028 / 次",
     },
 }
 MODEL_SIZES: dict[str, list[str]] = {

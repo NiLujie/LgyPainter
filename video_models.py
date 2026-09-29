@@ -5,9 +5,6 @@ from copy import deepcopy
 from typing import Any
 
 
-SEEDANCE_SIZES = ["16:9", "9:16", "1:1", "4:3", "3:4"]
-
-
 def _fixed_model(label: str, family: str, seconds: list[int] | dict[str, int],
                  sizes: list[str], *, price: str = "价格待补充", fps: list[int] | None = None,
                  resolutions: list[str] | None = None) -> dict[str, Any]:
@@ -25,59 +22,27 @@ def _fixed_model(label: str, family: str, seconds: list[int] | dict[str, int],
 VIDEO_MODELS: dict[str, dict[str, Any]] = {
     "gemini_omni_flash": _fixed_model(
         "Gemini Omni Flash", "gemini", [10],
-        ["16:9", "9:16", "1920x1080", "1080x1920"], price="¥0.11 / 秒"),
-    "gemini-omni-flash-special": _fixed_model(
-        "Gemini Omni Flash Special", "gemini", [10],
-        ["16:9", "9:16", "1920x1080", "1080x1920"]),
-    "veo_3_1_fast": _fixed_model(
-        "Veo 3.1 Fast", "veo", [8],
-        ["16:9", "9:16", "1920x1080", "1080x1920"], price="¥0.50 / 次",
-        fps=list(range(8, 61))),
-    "veo_3_1_fast_hd": _fixed_model(
-        "Veo 3.1 Fast HD", "veo", [8],
-        ["16:9", "9:16", "1920x1080", "1080x1920"]),
-    "grok-image-video-special": _fixed_model(
-        "Grok Image Video Special", "grok", [10, 15],
-        ["16:9", "9:16", "1:1", "1280x720", "720x1280", "1024x1024"],
-        price="¥1.80 / 次"),
+        ["16:9"], price="¥0.10 / 秒"),
     "KlingO3": _fixed_model(
-        "Kling O3", "kling", {"min": 1, "max": 60}, ["16:9"],
+        "Kling O3", "kling", {"min": 3, "max": 15}, ["16:9"],
         price="¥3.00 / 次", fps=list(range(8, 61))),
     "MiniMax-H3": _fixed_model(
-        "MiniMax H3", "minimax", [10], ["16:9"],
-        price="480p ¥0.16 · 720p ¥0.25 · 1080p ¥0.32 · 2K ¥0.42 / 秒",
-        resolutions=["480p", "720p", "1080p", "2K"]),
-    "SD-2.0-15s": _fixed_model(
-        "Seedance 2.0 15s", "seedance", [15], ["16:9"], price="720p ¥3.30 / 秒",
-        resolutions=["720p"]),
-    "sd-2.0-mini": _fixed_model(
-        "Seedance 2.0 Mini", "seedance", [10], ["16:9"], price="¥0.20 / 秒"),
+        "MiniMax H3", "minimax", {"min": 5, "max": 15}, ["16:9"],
+        price="480p ¥0.16 · 720p / 768p ¥0.25 · 1080p ¥0.32 · 2K ¥0.42 / 秒",
+        resolutions=["480p", "720p", "768p", "1080p", "2K"]),
+    "sd-2.0-g": _fixed_model(
+        "Seedance 2.0 G", "seedance", {"min": 1, "max": 60}, ["16:9"],
+        price="按 Token 计费 · 720p 图生视频约 ¥0.78 / 秒",
+        resolutions=["480p", "720p", "1080p", "4K"]),
     "SD-2.5": _fixed_model(
         "Seedance 2.5", "seedance", [10], ["16:9"],
-        price="480p ¥0.74 · 720p ¥1.15 / 秒", resolutions=["480p", "720p"]),
+        price="480p ¥0.65 · 720p ¥0.95 · 1080p ¥1.88 / 秒",
+        resolutions=["480p", "720p", "1080p"]),
+    "sd-2.0-vip": _fixed_model(
+        "Seedance 2.0 VIP", "seedance", {"min": 5, "max": 15}, ["16:9"],
+        price="720p ¥0.52 · 1080p ¥1.20 / 秒",
+        resolutions=["720p", "1080p"]),
 }
-
-
-def _add_seedance(model: str, label: str, resolutions: list[str]) -> None:
-    VIDEO_MODELS[model] = {
-        "label": label,
-        "family": "seedance",
-        "seconds": {"min": 5, "max": 15},
-        "sizes": SEEDANCE_SIZES,
-        "default_size": "16:9",
-        "resolutions": resolutions,
-        "fps": [],
-        "price": "价格待补充",
-        "supports_generate_audio": True,
-    }
-
-
-_add_seedance("sd-2.0-special", "Seedance 2.0 Special", ["1080p", "720p"])
-_add_seedance("sd-2.0-T", "Seedance 2.0 T", ["720p"])
-_add_seedance("sd-2.0-vip", "Seedance 2.0 VIP", ["1080p", "720p"])
-_add_seedance("sd-fast-special", "Seedance Fast Special", ["720p", "480p"])
-_add_seedance("sd-fast-T", "Seedance Fast T", ["720p"])
-_add_seedance("sd-fast-vip", "Seedance Fast VIP", ["720p"])
 
 
 def public_video_models() -> dict[str, dict[str, Any]]:

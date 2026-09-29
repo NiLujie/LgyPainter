@@ -13,18 +13,17 @@ from video_models import build_video_payload
 class VideoModelTests(unittest.TestCase):
     def test_seedance_payload_places_resolution_at_top_level(self):
         payload = build_video_payload(
-            model="sd-2.0-special", prompt="slow camera push", seconds=7,
-            resolution="1080p", size="9:16", generate_audio=True,
+            model="sd-2.0-vip", prompt="slow camera push", seconds=7,
+            resolution="1080p", size="16:9",
         )
         self.assertEqual(payload["resolution"], "1080p")
-        self.assertNotIn("resolution", payload["extra"])
-        self.assertTrue(payload["extra"]["generate_audio"])
+        self.assertNotIn("extra", payload)
         self.assertNotIn("images", payload)
 
     def test_seedance_duration_starts_at_five_seconds(self):
         with self.assertRaisesRegex(ValueError, "5–15"):
             build_video_payload(
-                model="sd-2.0-special", prompt="test", seconds=4,
+                model="sd-2.0-vip", prompt="test", seconds=4,
                 resolution="720p", size="16:9",
             )
 
@@ -52,10 +51,20 @@ class VideoModelTests(unittest.TestCase):
         self.assertEqual(payload["fps"], 24)
         self.assertEqual(payload["seconds"], 12)
 
+    def test_kling_duration_is_limited_to_product_range(self):
+        with self.assertRaisesRegex(ValueError, "3–15"):
+            build_video_payload(
+                model="KlingO3", prompt="test", seconds=2, size="16:9", fps=24)
+
     def test_resolution_priced_model_requires_resolution(self):
         with self.assertRaisesRegex(ValueError, "分辨率"):
             build_video_payload(
                 model="SD-2.5", prompt="test", seconds=10, size="16:9")
+
+    def test_token_priced_seedance_model_uses_selected_resolution(self):
+        payload = build_video_payload(
+            model="sd-2.0-g", prompt="test", seconds=10, size="16:9", resolution="720p")
+        self.assertEqual(payload["resolution"], "720p")
 
 class VideoClientTests(unittest.TestCase):
     def test_submit_reads_task_id(self):

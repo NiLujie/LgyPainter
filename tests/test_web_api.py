@@ -63,7 +63,7 @@ class WebApiTests(unittest.TestCase):
     def test_config_exposes_shared_pool_limits(self):
         response = self.client.get("/api/config")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["version"], "5.7.0")
+        self.assertEqual(response.json()["version"], "5.8.0")
         self.assertTrue(response.json()["features"]["task_pagination"])
         self.assertTrue(response.json()["features"]["usage_statistics"])
         limits = response.json()["limits"]
@@ -75,18 +75,21 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(limits["max_videos_per_batch"], 50)
         self.assertNotIn("max_reference_image_bytes", limits)
         models = response.json()["video_models"]
-        self.assertNotIn("veo_3_1_fast_fl_hd", models)
-        self.assertNotIn("grok-imagine-video-1.5-preview", models)
-        self.assertNotIn("grok-video-1.5-special", models)
-        self.assertNotIn("sora-2", models)
+        self.assertEqual(set(models), {
+            "gemini_omni_flash", "KlingO3", "MiniMax-H3", "sd-2.0-g",
+            "sd-2.0-vip", "SD-2.5",
+        })
+        for retired in ("veo_3_1_fast", "grok-image-video-special", "sd-2.0-mini",
+                        "sd-2.0-special", "sd-2.0-T", "sd-fast-special"):
+            self.assertNotIn(retired, models)
         self.assertIn("KlingO3", models)
         self.assertEqual(models["KlingO3"]["price"], "¥3.00 / 次")
-        self.assertEqual(models["grok-image-video-special"]["price"], "¥1.80 / 次")
-        self.assertEqual(models["sd-2.0-mini"]["price"], "¥0.20 / 秒")
+        self.assertEqual(models["gemini_omni_flash"]["price"], "¥0.10 / 秒")
+        self.assertEqual(models["sd-2.0-vip"]["price"], "720p ¥0.52 · 1080p ¥1.20 / 秒")
         image_models = response.json()["image_models"]
-        self.assertIn("nano_banana_2", image_models)
-        self.assertEqual(image_models["gpt-image-2"]["price"], "¥0.04 / 次")
-        self.assertEqual(image_models["gpt-image-2-special"]["price"], "¥0.08 / 次")
+        self.assertEqual(set(image_models), {"gpt-image-2", "gpt-image-2-special", "gpt-image-2.5"})
+        self.assertEqual(image_models["gpt-image-2"]["price"], "¥0.028 / 次")
+        self.assertEqual(image_models["gpt-image-2-special"]["price"], "¥0.04 / 次")
 
     def test_reference_fields_are_rejected(self):
         image_response = self.client.post("/api/batches", json={
@@ -246,15 +249,15 @@ class WebApiTests(unittest.TestCase):
         self.store.set_batch_status(source_id, "failed")
 
         response = self.client.post(f"/api/batches/{source_id}/resubmit", json={
-            "title": "原视频 · 重试", "model": "sd-2.0-special", "size": "9:16", "seconds": 7,
-            "resolution": "1080p", "generate_audio": True, "count_per_item": 1,
+            "title": "原视频 · 重试", "model": "sd-2.0-vip", "size": "16:9", "seconds": 7,
+            "resolution": "1080p", "count_per_item": 1,
         })
         self.assertEqual(response.status_code, 200, response.text)
         created = response.json()
         self.assertEqual(created["media_type"], "video")
         self.assertEqual(created["request"]["source_batch_id"], source_id)
         self.assertEqual(created["request"]["resolution"], "1080p")
-        self.assertTrue(created["request"]["generate_audio"])
+        self.assertIsNone(created["request"]["generate_audio"])
 
     def test_reveal_output_directory_is_windows_only_and_root_limited(self):
         output_root = Path(self.tmp.name) / "images"
@@ -277,13 +280,12 @@ class WebApiTests(unittest.TestCase):
     def test_create_seedance_video_batch(self):
         response = self.client.post("/api/video-batches", json={
             "title": "雨夜街道",
-            "model": "sd-2.0-special",
+            "model": "sd-2.0-vip",
             "prompt": "电影感雨夜街道",
             "seconds": 7,
             "resolution": "1080p",
             "size": "16:9",
             "count_per_prompt": 2,
-            "generate_audio": True,
         })
         self.assertEqual(response.status_code, 200, response.text)
         batch = response.json()

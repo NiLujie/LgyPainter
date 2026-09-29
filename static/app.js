@@ -81,7 +81,7 @@ function switchView(name) {
 
 function fillVideoModels() {
   const select = $("#videoModel");
-  const groups = {seedance:"Seedance", gemini:"Gemini", veo:"Veo", grok:"Grok", kling:"Kling", minimax:"MiniMax"};
+  const groups = {seedance:"Seedance", gemini:"Gemini", kling:"Kling", minimax:"MiniMax"};
   select.innerHTML = Object.entries(groups).map(([family, label]) => {
     const options = Object.entries(state.config.video_models)
       .filter(([, capability]) => capability.family === family)
