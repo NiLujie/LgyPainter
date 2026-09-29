@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -66,7 +67,7 @@ async def lifespan(_app: FastAPI):
     manager.shutdown()
 
 
-app = FastAPI(title="LgyPainter", version="5.6.2", lifespan=lifespan)
+app = FastAPI(title="LgyPainter", version="5.7.0", lifespan=lifespan)
 app.mount("/assets", StaticFiles(directory=STATIC_DIR), name="assets")
 app.mount("/generated", StaticFiles(directory=OUTPUT_ROOT), name="generated")
 app.mount("/generated-videos", StaticFiles(directory=VIDEO_OUTPUT_ROOT), name="generated-videos")
@@ -77,11 +78,18 @@ def require_access(x_access_token: str = Header(default="")) -> None:
         raise HTTPException(status_code=401, detail="访问口令不正确")
 
 
+def _require_task_title(title: str) -> str:
+    """任务名既是项目识别名，也是结果目录的逻辑归属。"""
+    if not title.strip():
+        raise ValueError("任务名称不能为空")
+    return title
+
+
 class BatchCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["quick", "prompt_batch"] = "quick"
-    title: str = Field(default="", max_length=80)
+    title: str = Field(min_length=1, max_length=80)
     model: str
     size: str
     prompt: str = Field(default="", max_length=20000)
@@ -91,6 +99,7 @@ class BatchCreate(BaseModel):
 
     @model_validator(mode="after")
     def validate_model_and_content(self):
+        _require_task_title(self.title)
         if self.model not in MODEL_SIZES:
             raise ValueError("不支持的模型")
         if self.size not in MODEL_SIZES[self.model]:
@@ -105,7 +114,7 @@ class BatchCreate(BaseModel):
 class VideoBatchCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    title: str = Field(default="", max_length=80)
+    title: str = Field(min_length=1, max_length=80)
     model: str
     prompt: str = Field(default="", max_length=20000)
     prompts: list[str] = Field(default_factory=list, max_length=100)
@@ -119,6 +128,7 @@ class VideoBatchCreate(BaseModel):
 
     @model_validator(mode="after")
     def validate_content(self):
+        _require_task_title(self.title)
         if not self.prompt.strip() and not any(value.strip() for value in self.prompts):
             raise ValueError("视频 Prompt 不能为空")
         return self
@@ -128,7 +138,7 @@ class ResubmitCreate(BaseModel):
     """从失败子任务创建新批次的可编辑参数。"""
     model_config = ConfigDict(extra="forbid")
 
-    title: str = Field(default="", max_length=80)
+    title: str = Field(min_length=1, max_length=80)
     model: str
     size: str
     count_per_item: int = Field(default=1, ge=1, le=1000)
@@ -136,6 +146,11 @@ class ResubmitCreate(BaseModel):
     resolution: str = ""
     fps: int | None = Field(default=None, ge=1, le=60)
     generate_audio: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_title(self):
+        _require_task_title(self.title)
+        return self
 
 
 def _build_items(payload: BatchCreate) -> list[dict]:
@@ -201,7 +216,7 @@ def index():
 def get_config():
     return {
         "app_name": "LgyPainter",
-        "version": "5.6.2",
+        "version": "5.7.0",
         "models": MODEL_SIZES,
         "image_models": IMAGE_MODELS,
         "video_models": public_video_models(),
@@ -272,20 +287,15 @@ def _resolve_output_root(requested_root: str, default_root: Path) -> Path:
 
 
 def _create_output_directory(root: Path, task_name: str, batch_id: str) -> str:
-    """创建一个应用管理的任务目录；同名任务使用自然序号而非哈希值。"""
-    base_name = _safe_task_name(task_name, batch_id)
-    root.mkdir(parents=True, exist_ok=True)
-    suffix = 1
-    while True:
-        name = base_name if suffix == 1 else f"{base_name} ({suffix})"
-        candidate = root / name
-        try:
-            candidate.mkdir()
-        except FileExistsError:
-            suffix += 1
-            continue
-        (candidate / ".lgypainter-batch").write_text(batch_id, encoding="utf-8")
-        return str(candidate)
+    """将同名任务归入一个项目目录，每次提交保留独立、可安全删除的批次目录。"""
+    project_name = _safe_task_name(task_name, batch_id)
+    project_dir = root / project_name
+    project_dir.mkdir(parents=True, exist_ok=True)
+    run_name = time.strftime("%Y%m%d-%H%M%S") + f"_{batch_id.removeprefix('batch_')}"
+    candidate = project_dir / run_name
+    candidate.mkdir()
+    (candidate / ".lgypainter-batch").write_text(batch_id, encoding="utf-8")
+    return str(candidate)
 
 
 def _managed_output_directory(output_dir: str, batch_id: str = "") -> Path | None:
@@ -326,7 +336,7 @@ def select_output_directory():
 
 
 def _retry_title(source_title: str, requested_title: str) -> str:
-    return (requested_title.strip() or f"{source_title} · 重试")[:80]
+    return _require_task_title(requested_title)[:80]
 
 
 def _failed_source_items(batch: dict) -> list[dict]:
@@ -345,16 +355,14 @@ def _failed_source_items(batch: dict) -> list[dict]:
 def create_batch(payload: BatchCreate):
     items = _build_items(payload)
     task_name = payload.title.strip()
-    title = task_name or {
-        "quick": "快速生成",
-        "prompt_batch": "批量 Prompt",
-    }[payload.kind]
     output_root = _resolve_output_root(payload.output_root, OUTPUT_ROOT)
     batch_id = f"pending_{uuid.uuid4().hex[:8]}"
     output_dir = str(OUTPUT_ROOT / batch_id)
     # Store 生成最终 ID 后，再使用该 ID 对应的独立目录。
     real_id = store.create_batch(
-        payload.kind, title, payload.model, payload.size, output_dir, items)
+        payload.kind, task_name, payload.model, payload.size, output_dir, items,
+        request={"count_per_prompt": payload.count_per_prompt},
+    )
     real_output = _create_output_directory(output_root, task_name, real_id)
     store.set_output_dir(real_id, real_output)
     manager.submit(real_id)
@@ -368,13 +376,12 @@ def create_video_batch(payload: VideoBatchCreate):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     task_name = payload.title.strip()
-    title = task_name or (
-        "批量视频" if len({item["prompt"] for item in items}) > 1 else "视频生成")
     output_root = _resolve_output_root(payload.output_root, VIDEO_OUTPUT_ROOT)
     placeholder_dir = str(VIDEO_OUTPUT_ROOT / f"pending_{uuid.uuid4().hex[:8]}")
     real_id = store.create_batch(
-        "video", title, payload.model, options["size"],
-        placeholder_dir, items, media_type="video", request=options,
+        "video", task_name, payload.model, options["size"],
+        placeholder_dir, items, media_type="video",
+        request={**options, "count_per_prompt": payload.count_per_prompt},
     )
     store.set_output_dir(real_id, _create_output_directory(output_root, task_name, real_id))
     manager.submit(real_id)
@@ -394,6 +401,28 @@ def get_batch(batch_id: str, page: int = 1, page_size: int = 24):
     if not batch:
         raise HTTPException(status_code=404, detail="批次不存在")
     return batch
+
+
+@app.get("/api/batches/{batch_id}/prompts", dependencies=[Depends(require_access)])
+def get_batch_prompts(batch_id: str):
+    """提供可复制/复用的逻辑 Prompt 列表，不加载生成文件。"""
+    batch = store.get_batch(batch_id)
+    if not batch:
+        raise HTTPException(status_code=404, detail="批次不存在")
+    return {"batch_id": batch_id, "prompts": store.list_unique_prompts(batch_id)}
+
+
+@app.get("/api/batches/{batch_id}/previews", dependencies=[Depends(require_access)])
+def get_batch_previews(batch_id: str):
+    """只返回已生成结果的轻量索引，预览媒体在用户切换时才按需加载。"""
+    batch = store.get_batch(batch_id)
+    if not batch:
+        raise HTTPException(status_code=404, detail="批次不存在")
+    return {
+        "batch_id": batch_id,
+        "media_type": batch["media_type"],
+        "items": store.list_preview_items(batch_id),
+    }
 
 
 @app.get("/api/batches/{batch_id}/items/{item_id}/results/{result_index}")
@@ -523,7 +552,7 @@ def resubmit_failed_items(batch_id: str, payload: ResubmitCreate):
     if source["media_type"] == "image":
         # 复用既有图片模型与尺寸校验，同时保留失败项中相同 Prompt 的独立次数。
         try:
-            BatchCreate(kind="prompt_batch", model=payload.model, size=payload.size,
+            BatchCreate(kind="prompt_batch", title=title, model=payload.model, size=payload.size,
                         prompts=[item["prompt"] for item in source_items])
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc

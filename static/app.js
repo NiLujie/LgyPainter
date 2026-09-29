@@ -11,6 +11,8 @@ const state = {
   statsDays: 7,
   token: localStorage.getItem("lgypainter_access_token") || "",
   poller: null,
+  previewItems: [],
+  previewIndex: 0,
 };
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -208,8 +210,17 @@ function renderPagination(root, pagination, onPage) {
   const controls = Array.from({length: pages}, (_, index) => index + 1)
     .filter(value => value === 1 || value === pages || Math.abs(value - page) <= 1)
     .reduce((values, value) => values.length && value - values[values.length - 1] > 1 ? [...values, "…", value] : [...values, value], []);
-  root.innerHTML = `<small>共 ${total} 条</small><button class="page-button" data-page="${page - 1}" ${page === 1 ? "disabled" : ""}>‹</button>${controls.map(value => value === "…" ? `<span>…</span>` : `<button class="page-button ${value === page ? "active" : ""}" data-page="${value}">${value}</button>`).join("")}<button class="page-button" data-page="${page + 1}" ${page === pages ? "disabled" : ""}>›</button>`;
+  root.innerHTML = `<small>共 ${total} 条</small><button class="page-button" data-page="${page - 1}" ${page === 1 ? "disabled" : ""}>‹</button>${controls.map(value => value === "…" ? `<span>…</span>` : `<button class="page-button ${value === page ? "active" : ""}" data-page="${value}">${value}</button>`).join("")}<button class="page-button" data-page="${page + 1}" ${page === pages ? "disabled" : ""}>›</button><form class="page-jump" aria-label="跳转页码"><span>第</span><input type="number" min="1" max="${pages}" value="${page}" inputmode="numeric" aria-label="页码"><span>页 / ${pages}</span><button type="submit">跳转</button></form>`;
   $$("button[data-page]", root).forEach(button => button.addEventListener("click", () => onPage(Number(button.dataset.page))));
+  $(".page-jump", root).addEventListener("submit", event => {
+    event.preventDefault();
+    const input = $("input", event.currentTarget);
+    const requested = Number(input.value);
+    if (!Number.isInteger(requested) || requested < 1 || requested > pages) {
+      input.value = page; input.focus(); toast(`请输入 1–${pages} 之间的页码`, "error"); return;
+    }
+    if (requested !== page) onPage(requested);
+  });
 }
 
 async function openBatch(batchId, page = 1) {
@@ -224,7 +235,7 @@ async function openBatch(batchId, page = 1) {
     $("#drawerContent").innerHTML = `
       <div class="drawer-summary"><div><strong>${batch.total}</strong><span>总任务</span></div><div><strong>${batch.succeeded}</strong><span>已成功</span></div><div><strong>${batch.failed}</strong><span>失败</span></div><div><strong>${batch.cancelled}</strong><span>已停止</span></div></div>
       ${sourceBatchId ? `<div class="source-task"><span>来源任务</span><button class="text-button" id="openSourceBatch">${escapeHtml(sourceBatchId)}</button></div>` : ""}
-      <div class="drawer-actions drawer-utilities">${revealEnabled ? `<button class="secondary-button" id="revealOutput">打开结果文件夹</button>` : ""}<button class="secondary-button" id="copyOutputPath">复制输出路径</button></div>
+      <div class="drawer-actions drawer-utilities"><button class="secondary-button" id="copyAllPrompts">复制全部 Prompt</button><button class="secondary-button" id="reuseBatch">基于此任务创建</button>${revealEnabled ? `<button class="secondary-button" id="revealOutput">打开结果文件夹</button>` : ""}<button class="secondary-button" id="copyOutputPath">复制输出路径</button></div>
       <div class="drawer-actions">${canCancel ? `<button class="secondary-button" id="cancelBatch">停止未提交任务</button>` : ""}${canRetry ? `<button class="secondary-button" id="retryBatch">原参数快速重试</button><button class="primary-button" id="resubmitBatch"><span>以新参数重新提交</span><b>↻</b></button>` : ""}${canDelete ? `<button class="danger-button" id="deleteBatch">删除任务</button>` : ""}</div>
       <div id="retryEditorMount"></div>
       <div class="item-grid">${batch.items.map(item => itemCard(item, batch.media_type, batch.id)).join("")}</div><div class="pagination drawer-pagination" id="itemPagination"></div>`;
@@ -234,8 +245,10 @@ async function openBatch(batchId, page = 1) {
     if (canDelete) $("#deleteBatch").addEventListener("click", () => deleteBatch(batch));
     if (revealEnabled) $("#revealOutput").addEventListener("click", () => revealOutput(batch.id));
     $("#copyOutputPath").addEventListener("click", () => copyText(batch.output_dir, "输出路径已复制"));
+    $("#copyAllPrompts").addEventListener("click", () => copyAllPrompts(batch));
+    $("#reuseBatch").addEventListener("click", () => reuseBatch(batch));
     if (sourceBatchId) $("#openSourceBatch").addEventListener("click", () => openBatch(sourceBatchId));
-    $$('[data-preview-src]', $("#drawerContent")).forEach(button => button.addEventListener("click", () => openPreview(button.dataset.previewSrc, button.dataset.previewType)));
+    $$('[data-preview-item]', $("#drawerContent")).forEach(button => button.addEventListener("click", () => openBatchPreview(batch.id, Number(button.dataset.previewItem))));
     $$("[data-copy-prompt]", $("#drawerContent")).forEach(button => button.addEventListener("click", () => copyPrompt(button.dataset.copyPrompt)));
     renderPagination($("#itemPagination"), batch.items_pagination, nextPage => openBatch(batchId, nextPage));
     $("#taskDrawer").classList.add("open"); $("#drawerBackdrop").classList.add("open"); $("#taskDrawer").setAttribute("aria-hidden", "false");
@@ -396,9 +409,9 @@ function itemCard(item, mediaType = "image", batchId = "") {
   const result = item.result_paths?.[0];
   const resultUrl = result && batchId ? `/api/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(item.id)}/results/0` : "";
   const media = result && mediaType === "video"
-    ? `<button class="result-preview" type="button" data-preview-type="video" data-preview-src="${resultUrl}"><video muted preload="metadata" src="${resultUrl}"></video><span>点击放大预览</span></button><a class="download-link" href="${resultUrl}" download>下载视频</a>`
+    ? `<button class="result-preview" type="button" data-preview-item="${item.position}"><video muted preload="metadata" src="${resultUrl}"></video><span>点击浏览本批结果</span></button><a class="download-link" href="${resultUrl}" download>下载视频</a>`
     : result
-      ? `<button class="result-preview" type="button" data-preview-type="image" data-preview-src="${resultUrl}"><img loading="lazy" src="${resultUrl}" alt="生成结果 ${item.position}"><span>点击放大预览</span></button>`
+      ? `<button class="result-preview" type="button" data-preview-item="${item.position}"><img loading="lazy" src="${resultUrl}" alt="生成结果 ${item.position}"><span>点击浏览本批结果</span></button>`
       : item.status === "failed"
         ? `<div class="item-error">${escapeHtml(item.error || "生成失败")}</div>`
         : `<div class="item-error" style="color:#849087">${statusLabel(item.status)}</div>`;
@@ -419,7 +432,6 @@ function updateVideoEstimate() {
 async function submitVideo(event) {
   event.preventDefault();
   const button = event.currentTarget.querySelector("button[type=submit]");
-  setButtonLoading(button, true, "正在创建视频任务…");
   try {
     const capability = state.config.video_models[$("#videoModel").value];
     const prompts = videoPrompts();
@@ -434,6 +446,15 @@ async function submitVideo(event) {
     if (capability.supports_generate_audio) {
       payload.generate_audio = $("#videoGenerateAudio").checked;
     }
+    if (!payload.title) { $("#videoTitle").focus(); throw new Error("请填写任务名称"); }
+    if (!prompts.length) { $("#videoPrompts").focus(); throw new Error("请至少填写一条视频 Prompt"); }
+    const confirmed = await confirmCreation({
+      media:"视频", title:payload.title, promptCount:prompts.length, total:prompts.length * payload.count_per_prompt,
+      model:capability.label, settings:`${payload.seconds} 秒 · ${payload.size}${payload.resolution ? ` · ${payload.resolution}` : ""}`,
+      price:capability.price,
+    });
+    if (!confirmed) return;
+    setButtonLoading(button, true, "正在创建视频任务…");
     const batch = await api("/api/video-batches", {method:"POST", body:JSON.stringify(payload)});
     toast(`视频任务已创建：${batch.total} 个`, "success");
     resetVideoCreation();
@@ -451,14 +472,39 @@ async function batchAction(batchId, action) {
 
 function closeDrawer() { $("#taskDrawer").classList.remove("open"); $("#drawerBackdrop").classList.remove("open"); $("#taskDrawer").setAttribute("aria-hidden", "true"); }
 
-function openPreview(src, type) {
-  $("#previewContent").innerHTML = type === "video"
-    ? `<video controls autoplay preload="metadata" src="${src}"></video>`
-    : `<img src="${src}" alt="生成结果预览">`;
+async function openBatchPreview(batchId, position) {
+  try {
+    const preview = await api(`/api/batches/${encodeURIComponent(batchId)}/previews`);
+    const items = preview.items.flatMap(item => item.result_paths.map((_, resultIndex) => ({
+      batchId, itemId:item.id, position:item.position, prompt:item.prompt,
+      resultIndex, mediaType:preview.media_type,
+    })));
+    if (!items.length) throw new Error("当前任务还没有可预览的结果");
+    state.previewItems = items;
+    state.previewIndex = Math.max(0, items.findIndex(item => item.position === position));
+    renderPreview();
+  } catch (error) { toast(error.message, "error"); }
+}
+
+function renderPreview() {
+  const item = state.previewItems[state.previewIndex];
+  if (!item) return;
+  const src = `/api/batches/${encodeURIComponent(item.batchId)}/items/${encodeURIComponent(item.itemId)}/results/${item.resultIndex}`;
+  $("#previewContent").innerHTML = item.mediaType === "video"
+    ? `<video controls autoplay preload="metadata" src="${src}"></video><p class="preview-caption">${state.previewIndex + 1} / ${state.previewItems.length} · #${item.position}<br>${escapeHtml(item.prompt)}</p>`
+    : `<img src="${src}" alt="生成结果预览"><p class="preview-caption">${state.previewIndex + 1} / ${state.previewItems.length} · #${item.position}<br>${escapeHtml(item.prompt)}</p>`;
+  $("#previewPrev").disabled = state.previewIndex === 0;
+  $("#previewNext").disabled = state.previewIndex >= state.previewItems.length - 1;
   $("#previewModal").classList.add("open"); $("#previewModal").setAttribute("aria-hidden", "false");
 }
 
-function closePreview() { $("#previewModal").classList.remove("open"); $("#previewModal").setAttribute("aria-hidden", "true"); $("#previewContent").innerHTML = ""; }
+function movePreview(offset) {
+  const next = state.previewIndex + offset;
+  if (next < 0 || next >= state.previewItems.length) return;
+  state.previewIndex = next; renderPreview();
+}
+
+function closePreview() { $("#previewModal").classList.remove("open"); $("#previewModal").setAttribute("aria-hidden", "true"); $("#previewContent").innerHTML = ""; state.previewItems = []; }
 
 async function copyText(text, successMessage = "已复制") {
   try {
@@ -470,6 +516,40 @@ async function copyText(text, successMessage = "已复制") {
 }
 
 function copyPrompt(prompt) { return copyText(prompt, "Prompt 已复制"); }
+
+async function copyAllPrompts(batch) {
+  try {
+    const result = await api(`/api/batches/${encodeURIComponent(batch.id)}/prompts`);
+    await copyText(result.prompts.join("\n"), `已复制 ${result.prompts.length} 条 Prompt`);
+  } catch (error) { toast(error.message, "error"); }
+}
+
+async function reuseBatch(batch) {
+  try {
+    const result = await api(`/api/batches/${encodeURIComponent(batch.id)}/prompts`);
+    const prompts = result.prompts.join("\n");
+    const count = Number(batch.request?.count_per_prompt) || Math.max(1, Math.round(batch.total / Math.max(result.prompts.length, 1)));
+    const title = `${batch.title} · 副本`.slice(0, 80);
+    if (batch.media_type === "video") {
+      switchView("video");
+      $("#videoTitle").value = title; $("#videoPrompts").value = prompts;
+      $("#videoModel").value = batch.model; $("#videoModel").dispatchEvent(new Event("change"));
+      const request = batch.request || {};
+      if (request.seconds) $("#videoSeconds").value = request.seconds;
+      if (request.size) $("#videoSize").value = request.size;
+      if (request.resolution && $("#videoResolution")) $("#videoResolution").value = request.resolution;
+      if (request.fps && $("#videoFps")) $("#videoFps").value = request.fps;
+      if (request.generate_audio !== undefined) $("#videoGenerateAudio").checked = Boolean(request.generate_audio);
+      $("#videoCount").value = count; updateVideoEstimate();
+    } else {
+      switchView("create");
+      $("#imageTitle").value = title; $("#batchPrompts").value = prompts;
+      $("#quickModel").value = batch.model; $("#quickModel").dispatchEvent(new Event("change"));
+      $("#quickSize").value = batch.size; $("#quickCount").value = count; updateImageEstimate();
+    }
+    closeDrawer(); toast("已带入原任务参数，可调整后创建", "success");
+  } catch (error) { toast(error.message, "error"); }
+}
 
 function imagePrompts() {
   return [...new Set($("#batchPrompts").value.split("\n").map(line => line.trim()).filter(Boolean))];
@@ -484,7 +564,6 @@ function updateImageEstimate() {
 async function submitImage(event) {
   event.preventDefault();
   const button = event.currentTarget.querySelector("button[type=submit]");
-  setButtonLoading(button, true, "正在创建任务…");
   try {
     const prompts = imagePrompts();
     const payload = {
@@ -495,11 +574,35 @@ async function submitImage(event) {
       count_per_prompt:Number($("#quickCount").value),
       output_root:$("#imageOutputRoot").value.trim(),
     };
+    if (!payload.title) { $("#imageTitle").focus(); throw new Error("请填写任务名称"); }
+    if (!prompts.length) { $("#batchPrompts").focus(); throw new Error("请至少填写一条图片 Prompt"); }
+    const model = state.config.image_models[payload.model];
+    const confirmed = await confirmCreation({
+      media:"图片", title:payload.title, promptCount:prompts.length, total:prompts.length * payload.count_per_prompt,
+      model:model?.label || payload.model, settings:payload.size, price:model?.price,
+    });
+    if (!confirmed) return;
+    setButtonLoading(button, true, "正在创建任务…");
     const batch = await api("/api/batches", {method:"POST", body:JSON.stringify(payload)});
     toast(`图片任务已创建：${batch.total} 张`, "success");
     resetImageCreation();
   } catch (error) { toast(error.message, "error"); }
   finally { setButtonLoading(button, false); }
+}
+
+function confirmCreation({media, title, promptCount, total, model, settings, price}) {
+  $("#createConfirmTitle").textContent = `确认创建${media}任务`;
+  $("#createConfirmSummary").textContent = `“${title}” 将创建 ${total} 个${media}生成项。`;
+  $("#createConfirmDetails").innerHTML = [
+    ["模型", model], ["参数", settings], ["Prompt", `${promptCount} 条`], ["累计生成", `${total} 个${media}`],
+    ...(price ? [["参考价格", price]] : []),
+  ].map(([label, value]) => `<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join("");
+  const modal = $("#createConfirmModal"); modal.classList.add("open"); modal.setAttribute("aria-hidden", "false");
+  return new Promise(resolve => {
+    const finish = value => { modal.classList.remove("open"); modal.setAttribute("aria-hidden", "true"); resolve(value); };
+    $("#createConfirmSubmit").onclick = () => finish(true);
+    $("#createConfirmCancel").onclick = () => finish(false);
+  });
 }
 
 function resetImageCreation() {
@@ -565,6 +668,14 @@ function bindEvents() {
   $("#videoOutputPicker").addEventListener("click", () => chooseOutputDirectory("#videoOutputRoot"));
   $("#drawerClose").addEventListener("click", closeDrawer); $("#drawerBackdrop").addEventListener("click", closeDrawer);
   $("#previewClose").addEventListener("click", closePreview); $("#previewModal").addEventListener("click", event => { if (event.target === $("#previewModal")) closePreview(); });
+  $("#previewPrev").addEventListener("click", () => movePreview(-1));
+  $("#previewNext").addEventListener("click", () => movePreview(1));
+  window.addEventListener("keydown", event => {
+    if (!$("#previewModal").classList.contains("open")) return;
+    if (event.key === "Escape") closePreview();
+    if (event.key === "ArrowLeft") movePreview(-1);
+    if (event.key === "ArrowRight") movePreview(1);
+  });
   $("#taskFilters").addEventListener("click", event => { const button=event.target.closest(".filter"); if(!button)return; $$(".filter", $("#taskFilters")).forEach(item=>item.classList.remove("active")); button.classList.add("active"); state.taskFilter=button.dataset.status; state.taskPage=1; loadBatches(); });
   $("#mediaFilters").addEventListener("click", event => { const button=event.target.closest(".filter"); if(!button)return; $$(".filter", $("#mediaFilters")).forEach(item=>item.classList.remove("active")); button.classList.add("active"); state.mediaFilter=button.dataset.media; state.taskPage=1; loadBatches(); });
   $("#authForm").addEventListener("submit", async event => { event.preventDefault(); state.token=$("#accessToken").value; try { await api("/api/session/verify", {method:"POST"}); localStorage.setItem("lgypainter_access_token", state.token); $("#authModal").classList.remove("open"); $("#authError").textContent=""; await Promise.all([loadStatus(),loadBatches()]); } catch(error){ $("#authError").textContent=error.message; } });

@@ -7,7 +7,7 @@
   <title>LgyPainter · 灵感鸭工作台</title>
   <link rel="icon" type="image/png" href="/assets/logo-goose.png">
   <link rel="apple-touch-icon" href="/assets/logo-goose.png">
-  <link rel="stylesheet" href="/assets/styles.css">
+  <link rel="stylesheet" href="/assets/styles.css?v=5.7.0">
 </head>
 <body>
   <div class="ambient ambient-one"></div>
@@ -58,8 +58,8 @@
             </div>
             <div class="video-settings">
               <div class="panel-head"><div><span class="step warm">02</span><h3>设置图片</h3></div></div>
-              <label class="field"><span>任务名称</span><input id="imageTitle" type="text" maxlength="80" placeholder="可选，例如：秋季产品概念图"></label>
-              <label class="field"><span>输出位置</span><div class="path-picker"><input id="imageOutputRoot" type="text" placeholder="默认保存位置"><button class="secondary-button folder-picker hidden" id="imageOutputPicker" type="button">选择文件夹</button></div><small class="field-hint">任务名称将直接作为最后一级文件夹；同名任务自动加序号。</small></label>
+              <label class="field"><span>任务名称 <em>必填</em></span><input id="imageTitle" type="text" maxlength="80" required placeholder="例如：秋季产品概念图"></label>
+              <label class="field"><span>输出位置</span><div class="path-picker"><input id="imageOutputRoot" type="text" placeholder="默认保存位置"><button class="secondary-button folder-picker hidden" id="imageOutputPicker" type="button">选择文件夹</button></div><small class="field-hint">同名任务会归入同一项目文件夹，每次创建保留独立批次。</small></label>
               <label class="field"><span>模型</span><select id="quickModel"></select></label>
               <div class="model-capability" id="imageCapabilityText"></div>
               <label class="field"><span>画布尺寸</span><select id="quickSize"></select></label>
@@ -86,8 +86,8 @@
 
             <div class="video-settings">
               <div class="panel-head"><div><span class="step warm">02</span><h3>设置视频</h3></div></div>
-              <label class="field"><span>任务名称</span><input id="videoTitle" type="text" maxlength="80" placeholder="可选，例如：新品发布短片"></label>
-              <label class="field"><span>输出位置</span><div class="path-picker"><input id="videoOutputRoot" type="text" placeholder="默认保存位置"><button class="secondary-button folder-picker hidden" id="videoOutputPicker" type="button">选择文件夹</button></div><small class="field-hint">任务名称将直接作为最后一级文件夹；同名任务自动加序号。</small></label>
+              <label class="field"><span>任务名称 <em>必填</em></span><input id="videoTitle" type="text" maxlength="80" required placeholder="例如：新品发布短片"></label>
+              <label class="field"><span>输出位置</span><div class="path-picker"><input id="videoOutputRoot" type="text" placeholder="默认保存位置"><button class="secondary-button folder-picker hidden" id="videoOutputPicker" type="button">选择文件夹</button></div><small class="field-hint">同名任务会归入同一项目文件夹，每次创建保留独立批次。</small></label>
               <label class="field"><span>模型</span><select id="videoModel"></select></label>
               <div class="field-row two">
                 <label class="field"><span>时长</span><select id="videoSeconds"></select></label>
@@ -143,11 +143,21 @@
 
   <div class="preview-modal" id="previewModal" aria-hidden="true">
     <button class="preview-close" id="previewClose" type="button" aria-label="关闭预览">×</button>
+    <button class="preview-nav preview-prev" id="previewPrev" type="button" aria-label="上一项">‹</button>
     <div class="preview-content" id="previewContent"></div>
+    <button class="preview-nav preview-next" id="previewNext" type="button" aria-label="下一项">›</button>
+  </div>
+
+  <div class="modal-backdrop" id="createConfirmModal" aria-hidden="true">
+    <section class="auth-card confirm-card" role="dialog" aria-modal="true" aria-labelledby="createConfirmTitle">
+      <span class="step warm">创建确认</span><h2 id="createConfirmTitle">确认创建任务</h2>
+      <p id="createConfirmSummary"></p><div class="confirm-details" id="createConfirmDetails"></div>
+      <div class="confirm-actions"><button class="secondary-button" id="createConfirmCancel" type="button">返回修改</button><button class="primary-button" id="createConfirmSubmit" type="button"><span>确认创建</span><b>→</b></button></div>
+    </section>
   </div>
 
   <div class="toast-region" id="toastRegion" aria-live="polite"></div>
   <button class="back-to-top" id="backToTop" type="button" aria-label="回到页面顶部">↑</button>
-  <script src="/assets/app.js" defer></script>
+  <script src="/assets/app.js?v=5.7.0" defer></script>
 </body>
 </html>

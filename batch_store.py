@@ -195,6 +195,33 @@ class BatchStore:
             ).fetchone()
         return self._decode(row)
 
+    def list_unique_prompts(self, batch_id: str) -> list[str]:
+        """按首次出现顺序返回本批次逻辑 Prompt，忽略同一 Prompt 的生成份数。"""
+        self.initialize()
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT prompt FROM generation_items WHERE batch_id=? ORDER BY position",
+                (batch_id,),
+            ).fetchall()
+        return list(dict.fromkeys(row["prompt"] for row in rows))
+
+    def list_preview_items(self, batch_id: str) -> list[dict]:
+        """返回已完成项目的结果索引；不读取图片或视频内容。"""
+        self.initialize()
+        with self._connect() as conn:
+            rows = conn.execute(
+                """SELECT id, position, prompt, result_paths_json FROM generation_items
+                   WHERE batch_id=? AND result_paths_json != '[]' ORDER BY position""",
+                (batch_id,),
+            ).fetchall()
+        return [
+            {
+                "id": row["id"], "position": row["position"], "prompt": row["prompt"],
+                "result_paths": json.loads(row["result_paths_json"] or "[]"),
+            }
+            for row in rows
+        ]
+
     def set_output_dir(self, batch_id: str, output_dir: str) -> None:
         with self._connect() as conn:
             conn.execute(

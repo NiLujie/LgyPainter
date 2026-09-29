@@ -16,6 +16,7 @@ class BatchPayloadTests(unittest.TestCase):
     def test_prompt_batch_deduplicates_and_expands(self):
         payload = BatchCreate(
             kind="prompt_batch",
+            title="test prompts",
             model="gpt-image-2",
             size="1024x1024",
             prompts=["alpha", "alpha", " beta "],
@@ -30,6 +31,7 @@ class BatchPayloadTests(unittest.TestCase):
     def test_batch_limit_is_enforced(self):
         payload = BatchCreate(
             kind="prompt_batch",
+            title="limit test",
             model="gpt-image-2",
             size="1024x1024",
             prompts=[f"prompt-{index}" for index in range(501)],
@@ -61,7 +63,7 @@ class WebApiTests(unittest.TestCase):
     def test_config_exposes_shared_pool_limits(self):
         response = self.client.get("/api/config")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["version"], "5.6.2")
+        self.assertEqual(response.json()["version"], "5.7.0")
         self.assertTrue(response.json()["features"]["task_pagination"])
         self.assertTrue(response.json()["features"]["usage_statistics"])
         limits = response.json()["limits"]
@@ -108,6 +110,7 @@ class WebApiTests(unittest.TestCase):
     def test_create_and_cancel_queued_batch(self):
         response = self.client.post("/api/batches", json={
             "kind": "quick",
+            "title": "橘猫测试",
             "model": "gpt-image-2",
             "size": "1024x1024",
             "prompt": "a small orange cat",
@@ -125,7 +128,13 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(stored["status"], "cancelled")
         self.assertTrue(all(item["status"] == "cancelled" for item in stored["items"]))
 
-    def test_custom_task_name_is_used_for_output_directory(self):
+    def test_task_name_is_required_and_same_name_uses_one_project_directory(self):
+        missing = self.client.post("/api/batches", json={
+            "kind": "prompt_batch", "model": "gpt-image-2", "size": "1024x1024",
+            "prompts": ["a product"],
+        })
+        self.assertEqual(missing.status_code, 422)
+
         response = self.client.post("/api/batches", json={
             "kind": "prompt_batch",
             "title": "秋季 / 产品概念图",
@@ -135,15 +144,20 @@ class WebApiTests(unittest.TestCase):
         })
         self.assertEqual(response.status_code, 200)
         batch = response.json()
-        self.assertRegex(Path(batch["output_dir"]).name, r"^秋季 产品概念图( \(\d+\))?$")
+        output_dir = Path(batch["output_dir"])
+        self.assertEqual(output_dir.parent.name, "秋季 产品概念图")
+        self.assertEqual((output_dir / ".lgypainter-batch").read_text(), batch["id"])
 
-        unnamed = self.client.post("/api/batches", json={
+        sibling = self.client.post("/api/batches", json={
             "kind": "prompt_batch",
+            "title": "秋季 / 产品概念图",
             "model": "gpt-image-2",
             "size": "1024x1024",
             "prompts": ["a second product still life"],
         }).json()
-        self.assertTrue(unnamed["output_dir"].endswith(unnamed["id"]))
+        sibling_dir = Path(sibling["output_dir"])
+        self.assertEqual(sibling_dir.parent, output_dir.parent)
+        self.assertNotEqual(sibling_dir, output_dir)
 
     def test_custom_output_root_creates_a_safe_named_subdirectory_and_serves_result(self):
         output_root = Path(self.tmp.name) / "chosen-output"
@@ -158,8 +172,8 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         batch = response.json()
         output_dir = Path(batch["output_dir"])
-        self.assertEqual(output_dir.parent, output_root.resolve())
-        self.assertEqual(output_dir.name, "产品海报")
+        self.assertEqual(output_dir.parent.parent, output_root.resolve())
+        self.assertEqual(output_dir.parent.name, "产品海报")
         self.assertEqual((output_dir / ".lgypainter-batch").read_text(), batch["id"])
         item = self.store.list_items(batch["id"])[0]
         (output_dir / "0001_01.png").write_bytes(b"image-data")
@@ -168,6 +182,27 @@ class WebApiTests(unittest.TestCase):
             f"/api/batches/{batch['id']}/items/{item['id']}/results/0")
         self.assertEqual(result.status_code, 200)
         self.assertEqual(result.content, b"image-data")
+
+    def test_prompt_copy_and_preview_indexes_do_not_load_batch_media(self):
+        batch_id = self.store.create_batch(
+            "prompt_batch", "复用测试", "gpt-image-2", "1024x1024", self.tmp.name,
+            [{"prompt": "first"}, {"prompt": "first"}, {"prompt": "second"}],
+        )
+        items = self.store.list_items(batch_id)
+        self.store.set_item_running(items[0]["id"])
+        self.store.finish_item(items[0]["id"], "succeeded", ["first.png"])
+        self.store.set_item_running(items[2]["id"])
+        self.store.finish_item(items[2]["id"], "succeeded", ["second.png", "second-2.png"])
+
+        prompts = self.client.get(f"/api/batches/{batch_id}/prompts")
+        self.assertEqual(prompts.status_code, 200)
+        self.assertEqual(prompts.json()["prompts"], ["first", "second"])
+
+        previews = self.client.get(f"/api/batches/{batch_id}/previews")
+        self.assertEqual(previews.status_code, 200)
+        self.assertEqual(previews.json()["media_type"], "image")
+        self.assertEqual([item["position"] for item in previews.json()["items"]], [1, 3])
+        self.assertEqual(previews.json()["items"][1]["result_paths"], ["second.png", "second-2.png"])
 
     def test_resubmit_creates_a_new_image_batch_from_failed_items(self):
         source_id = self.store.create_batch(
@@ -211,7 +246,7 @@ class WebApiTests(unittest.TestCase):
         self.store.set_batch_status(source_id, "failed")
 
         response = self.client.post(f"/api/batches/{source_id}/resubmit", json={
-            "model": "sd-2.0-special", "size": "9:16", "seconds": 7,
+            "title": "原视频 · 重试", "model": "sd-2.0-special", "size": "9:16", "seconds": 7,
             "resolution": "1080p", "generate_audio": True, "count_per_item": 1,
         })
         self.assertEqual(response.status_code, 200, response.text)
@@ -241,6 +276,7 @@ class WebApiTests(unittest.TestCase):
 
     def test_create_seedance_video_batch(self):
         response = self.client.post("/api/video-batches", json={
+            "title": "雨夜街道",
             "model": "sd-2.0-special",
             "prompt": "电影感雨夜街道",
             "seconds": 7,
@@ -275,6 +311,7 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(prompts, ["云海中的帆船", "雨夜霓虹街道"])
 
         response = self.client.post("/api/video-batches", json={
+            "title": "云海短片",
             "model": "gemini_omni_flash",
             "prompts": prompts,
             "seconds": 10,
