@@ -38,6 +38,7 @@ from config import (
 )
 from image_utils import PROMPT_FILE_EXTS, parse_prompt_file
 from video_models import build_video_payload, public_video_models
+from creative_agent import CreativeAgent
 
 logging.basicConfig(
     level=logging.INFO,
@@ -58,16 +59,18 @@ UPLOAD_ROOT.mkdir(parents=True, exist_ok=True)
 
 store = BatchStore(TASK_DB_FILE)
 manager = BatchManager(store)
+agent = CreativeAgent(TASK_DB_FILE, str(UPLOAD_ROOT / "deepseek-settings.json"))
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     manager.start()
     yield
+    agent.shutdown()
     manager.shutdown()
 
 
-app = FastAPI(title="LgyPainter", version="5.8.0", lifespan=lifespan)
+app = FastAPI(title="LgyPainter", version="5.9.0-beta.2", lifespan=lifespan)
 app.mount("/assets", StaticFiles(directory=STATIC_DIR), name="assets")
 app.mount("/generated", StaticFiles(directory=OUTPUT_ROOT), name="generated")
 app.mount("/generated-videos", StaticFiles(directory=VIDEO_OUTPUT_ROOT), name="generated-videos")
@@ -216,7 +219,7 @@ def index():
 def get_config():
     return {
         "app_name": "LgyPainter",
-        "version": "5.8.0",
+        "version": "5.9.0-beta.2",
         "models": MODEL_SIZES,
         "image_models": IMAGE_MODELS,
         "video_models": public_video_models(),
@@ -602,6 +605,103 @@ def resubmit_failed_items(batch_id: str, payload: ResubmitCreate):
 
     manager.submit(real_id)
     return store.get_batch(real_id)
+
+
+class AgentMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    message: str = Field(min_length=1, max_length=8000)
+
+
+class AgentEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    draft: dict
+    revision: int
+
+
+class AgentSubmit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int
+
+
+class AgentConfirm(AgentSubmit):
+    mode: Literal["manual", "auto"] = "manual"
+
+
+class AgentSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    api_key: str = Field(min_length=1, max_length=512)
+
+
+def _agent_call(function, *args):
+    try:
+        return function(*args)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="对话不存在") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/agent/config", dependencies=[Depends(require_access)])
+def agent_config():
+    return agent.config()
+
+
+@app.put("/api/agent/config", dependencies=[Depends(require_access)])
+def agent_settings(payload: AgentSettings):
+    return _agent_call(agent.configure, payload.api_key)
+
+
+@app.post("/api/agent/sessions", dependencies=[Depends(require_access)])
+def agent_create():
+    return agent.create()
+
+
+@app.get("/api/agent/sessions/{sid}", dependencies=[Depends(require_access)])
+def agent_session(sid: str):
+    return _agent_call(agent.get, sid)
+
+
+@app.post("/api/agent/sessions/{sid}/messages", dependencies=[Depends(require_access)])
+def agent_message(sid: str, payload: AgentMessage):
+    if not payload.message.strip():
+        raise HTTPException(status_code=400, detail="请输入需求")
+    return _agent_call(agent.start, sid, payload.message.strip())
+
+
+@app.put("/api/agent/sessions/{sid}/draft", dependencies=[Depends(require_access)])
+def agent_edit(sid: str, payload: AgentEdit):
+    return _agent_call(agent.edit, sid, payload.draft, payload.revision)
+
+
+@app.post("/api/agent/sessions/{sid}/expand", dependencies=[Depends(require_access)])
+def agent_expand(sid: str):
+    return _agent_call(agent.start, sid, None, True)
+
+
+@app.post("/api/agent/sessions/{sid}/stop", dependencies=[Depends(require_access)])
+def agent_stop(sid: str):
+    return _agent_call(agent.stop, sid)
+
+
+@app.post("/api/agent/sessions/{sid}/confirm", dependencies=[Depends(require_access)])
+def agent_confirm(sid: str, payload: AgentConfirm):
+    return _agent_call(agent.confirm, sid, payload.revision, payload.mode)
+
+
+@app.post("/api/agent/sessions/{sid}/submit", dependencies=[Depends(require_access)])
+def agent_submit(sid: str, payload: AgentSubmit):
+    return _agent_call(agent.submit, sid, payload.revision)
+
+
+def _submit_agent_draft(draft: dict):
+    common = {key: draft[key] for key in ("title", "model", "size", "prompts", "count_per_prompt")}
+    if draft["media_type"] == "image":
+        return create_batch(BatchCreate(kind="prompt_batch", **common))
+    return create_video_batch(VideoBatchCreate(**common, **{
+        key: draft[key] for key in ("seconds", "resolution", "fps")}))
+
+
+agent.submit_callback = _submit_agent_draft
 
 
 def main() -> None:

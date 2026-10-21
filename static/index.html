@@ -7,7 +7,8 @@
   <title>LgyPainter · 灵感鸭工作台</title>
   <link rel="icon" type="image/png" href="/assets/logo-goose.png">
   <link rel="apple-touch-icon" href="/assets/logo-goose.png">
-  <link rel="stylesheet" href="/assets/styles.css?v=5.8.0">
+  <link rel="stylesheet" href="/assets/styles.css?v=5.9.0-beta.2">
+  <link rel="stylesheet" href="/assets/creative-agent.css?v=5.9.0-beta.2">
 </head>
 <body>
   <div class="ambient ambient-one"></div>
@@ -39,6 +40,7 @@
         <button class="mobile-menu" id="mobileMenu" aria-label="打开导航">☰</button>
           <div><p class="eyebrow">GOOSE / CREATIVE UTILITY</p><h1 id="pageTitle">图片创作</h1></div>
         <div class="top-actions">
+          <button class="secondary-button" id="agentToggle" aria-expanded="false" aria-controls="creativeAgent">✦ 创作助手</button>
           <span class="live-pill"><i></i><span id="liveStatus">系统就绪</span></span>
           <button class="icon-button" id="refreshButton" title="刷新">↻</button>
         </div>
@@ -158,6 +160,38 @@
 
   <div class="toast-region" id="toastRegion" aria-live="polite"></div>
   <button class="back-to-top" id="backToTop" type="button" aria-label="回到页面顶部">↑</button>
-  <script src="/assets/app.js?v=5.8.0" defer></script>
+  <aside id="creativeAgent" class="creative-agent" aria-label="创作助手" hidden>
+    <header class="agent-head"><div><h2>创作助手 <small>Beta</small></h2><p>说说你想做什么</p></div><button class="icon-button" id="agentClose" aria-label="收起创作助手">×</button></header>
+    <div class="agent-scroll">
+      <p id="agentConfigNote" class="field-hint">对话需求将发送给 DeepSeek。生成图片、视频前需要确认任务。</p>
+      <details class="agent-settings"><summary>DeepSeek 设置</summary><form id="agentSettingsForm"><label class="field"><span>API Key</span><input id="agentKey" type="password" autocomplete="off" placeholder="sk-…" required maxlength="512"></label><p class="field-hint">保存到本机。固定使用 DeepSeek 官方接口；Key 不会显示在聊天中。</p><button class="secondary-button" type="submit">保存 Key</button></form></details>
+      <p class="agent-stage" id="agentStage" role="status">需求采访</p>
+      <div class="agent-messages" id="agentMessages" aria-live="polite"></div>
+      <p id="agentError" class="agent-error" role="alert"></p>
+      <section id="agentBrief" hidden>
+        <div class="agent-draft-head"><h3>创作需求单</h3><small id="agentBriefState"></small></div>
+        <div id="agentBriefContent"></div>
+        <label class="field"><span>本次执行方式</span><select id="agentMode"><option value="manual">先看样例，人工核验后提交</option><option value="auto">信任审校，通过后自动提交任务</option></select></label>
+        <p class="field-hint">自动模式会生成全部提示词并审校，全部通过后按确认的数量提交；未通过或需要澄清时暂停。</p>
+        <button id="agentConfirm" class="primary-button" type="button">确认需求并生成样例</button>
+      </section>
+      <section id="agentDraft" hidden>
+        <div class="agent-draft-head"><h3>任务草稿</h3><span id="agentProgress"></span></div>
+        <label class="field"><span>任务名称</span><input id="agentTitle" maxlength="80" required></label>
+        <div class="field-row two"><label class="field"><span>类型</span><select id="agentMedia"><option value="image">图片</option><option value="video">视频</option></select></label><label class="field"><span>模型</span><select id="agentModel"></select></label></div>
+        <div class="field-row two"><label class="field"><span>尺寸</span><select id="agentSize"></select></label><label class="field"><span>分辨率</span><select id="agentResolution"></select></label></div>
+        <div class="field-row two"><label class="field"><span>时长（秒）</span><input id="agentSeconds" type="number" min="1" max="60" value="10"></label><label class="field"><span>帧率</span><select id="agentFps"></select></label></div>
+        <div class="field-row two"><label class="field"><span>目标提示词条数</span><input id="agentTarget" type="number" min="1" max="1000"></label><label class="field"><span>每条生成数量</span><input id="agentCount" type="number" min="1" max="1000"></label></div>
+        <label class="field"><span>提示词（每行一条，可编辑）</span><textarea id="agentPrompts" rows="9"></textarea></label>
+        <p id="agentPrice" class="field-hint"></p>
+        <p id="agentReviewSummary" class="field-hint" role="status"></p><div id="agentReviewIssues"></div>
+        <div class="agent-actions"><button id="agentSave" class="secondary-button" type="button">保存修改</button><button id="agentExpand" class="secondary-button" type="button">继续构造与审校</button><button id="agentApply" class="secondary-button" type="button">应用到创作页</button><button id="agentSubmit" class="primary-button" type="button">核验完成，提交任务</button></div>
+      </section>
+      <div id="agentTask" class="agent-task" hidden><p id="agentTaskStatus"></p><button id="agentTaskOpen" class="secondary-button">查看任务详情</button></div>
+    </div>
+    <form id="agentChatForm" class="agent-composer"><label class="field"><span>你的需求或补充</span><textarea id="agentInput" rows="3" maxlength="8000" placeholder="例如：20张超市购物监控图，取货的手与上半身可见，不描述面部" required></textarea></label><div class="agent-actions"><button id="agentNew" class="text-button" type="button">新对话</button><button id="agentStop" class="secondary-button" type="button" hidden>停止处理</button><button id="agentSend" class="primary-button" type="submit">发送需求</button></div></form>
+  </aside>
+  <script src="/assets/app.js?v=5.9.0-beta.2" defer></script>
+  <script src="/assets/creative-agent.js?v=5.9.0-beta.2" defer></script>
 </body>
 </html>

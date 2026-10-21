@@ -63,7 +63,7 @@ class WebApiTests(unittest.TestCase):
     def test_config_exposes_shared_pool_limits(self):
         response = self.client.get("/api/config")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["version"], "5.8.0")
+        self.assertEqual(response.json()["version"], "5.9.0-beta.2")
         self.assertTrue(response.json()["features"]["task_pagination"])
         self.assertTrue(response.json()["features"]["usage_statistics"])
         limits = response.json()["limits"]

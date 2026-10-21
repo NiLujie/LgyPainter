@@ -1,0 +1,26 @@
+/* Hallmark · component: creative assistant · inherited green workbench tokens */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R5 V3 */
+.creative-agent { position:fixed; inset:0 0 0 auto; z-index:40; width:min(500px,100vw); background:var(--paper, var(--cream)); color:var(--ink); border-left:1px solid var(--line); box-shadow:-12px 0 40px var(--line); display:flex; flex-direction:column; min-width:0; }
+.creative-agent[hidden], .creative-agent [hidden] { display:none !important; }
+.agent-head { padding:20px 24px; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--line); }
+.agent-head h2 { margin:0; font-size:20px; }.agent-head h2 small { color:var(--muted); font-size:12px; }.agent-head p { margin:4px 0 0; color:var(--muted); }
+.agent-scroll { flex:1; min-height:0; overflow-y:auto; padding:20px 24px; }
+.agent-messages { display:flex; flex-direction:column; gap:12px; margin:20px 0; }
+.agent-message { padding:12px 16px; border:1px solid var(--line); border-radius:12px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; line-height:1.7; }
+.agent-message.user { border-color:var(--green); margin-left:28px; }.agent-message.assistant { margin-right:16px; }
+.agent-error { color:var(--red, var(--ink)); overflow-wrap:anywhere; font-size:13px; }
+.agent-draft-head { display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--line); padding-top:20px; margin-top:20px; }.agent-draft-head h3 { margin:0; }.agent-draft-head span { color:var(--muted); font-size:12px; }
+.agent-actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }.agent-actions button { min-height:44px; white-space:nowrap; }
+.agent-composer { padding:16px 24px; border-top:1px solid var(--line); }.agent-composer .field { margin-bottom:12px; }.agent-composer textarea { min-height:72px; }
+.creative-agent button:focus-visible, .creative-agent input:focus-visible, .creative-agent select:focus-visible, .creative-agent textarea:focus-visible { outline:2px solid var(--green); outline-offset:2px; }
+.creative-agent button:disabled { opacity:.5; cursor:not-allowed; }.creative-agent button:active { transform:translateY(1px); }
+.agent-task { border-top:1px solid var(--line); padding-top:12px; margin-top:20px; }
+.creative-agent .field-hint { margin:12px 0; font-size:12px; line-height:1.6; }
+.agent-settings { border-bottom:1px solid var(--line); padding:8px 0 16px; }.agent-settings summary { cursor:pointer; min-height:36px; color:var(--muted); }.agent-settings form { margin-top:12px; }
+.agent-stage { color:var(--green); border-bottom:1px solid var(--line); padding-bottom:12px; font-size:13px; }
+.agent-brief-list { margin:16px 0; display:grid; gap:12px; }.agent-brief-list div { min-width:0; }.agent-brief-list dt { font-size:12px; color:var(--muted); margin-bottom:4px; }.agent-brief-list dd { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; line-height:1.6; }
+.agent-review-issue { padding:10px 12px; border-left:2px solid var(--red); margin:8px 0; font-size:13px; overflow-wrap:anywhere; }
+.creative-agent select { text-overflow:ellipsis; }.agent-actions .primary-button { width:auto; }.creative-agent small { color:var(--muted); }
+@media(min-width:1250px) { body.agent-open .main-content { margin-right:500px; padding-inline:24px; } body.agent-open .video-layout { grid-template-columns:minmax(0,1fr); } body.agent-open .video-settings { border-left:0; padding-left:0; } }
+@media(max-width:500px) { .top-actions { gap:4px; } #agentToggle { padding-inline:10px; font-size:12px; } .agent-head p { font-size:12px; } .agent-composer { max-height:36vh; overflow:auto; } }
+@media(max-width:500px) { .agent-scroll,.agent-head { padding:16px; }.agent-composer { padding:12px 16px; }.creative-agent .field-row { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }.creative-agent input,.creative-agent select { min-width:0; width:100%; } }
