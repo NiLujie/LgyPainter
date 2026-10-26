@@ -13,6 +13,10 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
+for stream in (sys.stdout, sys.stderr):
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(errors="backslashreplace")
+
 # Clash 等系统代理不应接管本地应用自检和浏览器请求。
 for variable in ("NO_PROXY", "no_proxy"):
     existing = os.environ.get(variable, "")
@@ -23,7 +27,7 @@ for variable in ("NO_PROXY", "no_proxy"):
     os.environ[variable] = ",".join(values)
 
 import uvicorn
-from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -40,6 +44,7 @@ from image_utils import PROMPT_FILE_EXTS, parse_prompt_file
 from video_models import build_video_payload, public_video_models
 from creative_agent import CreativeAgent
 from version import APP_VERSION
+from folder_picker import available as folder_picker_available, select_directory, FolderPickerError
 
 logging.basicConfig(
     level=logging.INFO,
@@ -230,7 +235,7 @@ def get_config():
             "task_pagination": True, "usage_statistics": True,
             "reconfigured_resubmit": True,
             "reveal_output_directory": _can_reveal_output_directory(),
-            "output_directory_picker": os.getenv("LGP_DESKTOP_MODE", "") == "1",
+            "output_directory_picker": _can_select_output_directory(),
         },
         "limits": {
             "max_active_batches": MAX_ACTIVE_BATCHES,
@@ -321,20 +326,23 @@ def _can_reveal_output_directory() -> bool:
     return sys.platform == "win32" and ENABLE_REVEAL_OUTPUT_DIR
 
 
+def _can_select_output_directory() -> bool:
+    return os.getenv("APP_DEPLOYMENT_MODE", "local") != "cloud" and folder_picker_available()
+
+
 @app.post("/api/output-directory/select", dependencies=[Depends(require_access)])
-def select_output_directory():
-    """桌面端调用系统文件夹选择器；普通浏览器版仍支持手动输入绝对路径。"""
-    if os.getenv("LGP_DESKTOP_MODE", "") != "1":
-        raise HTTPException(status_code=409, detail="文件夹选择器仅在桌面版中可用")
+def select_output_directory(request: Request):
+    """Only local users may open a native window on the service computer."""
+    if not _can_select_output_directory():
+        raise HTTPException(status_code=409, detail="当前服务不支持本机目录窗口，请使用默认位置")
+    if not request.client or request.client.host not in {"127.0.0.1", "::1"}:
+        raise HTTPException(status_code=403, detail="目录窗口仅允许本机访问")
+    origin = request.headers.get("origin")
+    if origin and origin != f"{request.url.scheme}://{request.url.netloc}":
+        raise HTTPException(status_code=403, detail="不允许跨站打开目录窗口")
     try:
-        import tkinter as tk
-        from tkinter import filedialog
-        window = tk.Tk()
-        window.withdraw()
-        window.attributes("-topmost", True)
-        selected = filedialog.askdirectory(parent=window, title="选择 LgyPainter 输出位置")
-        window.destroy()
-    except Exception as exc:
+        selected = select_directory()
+    except FolderPickerError as exc:
         raise HTTPException(status_code=500, detail=f"无法打开文件夹选择器：{exc}") from exc
     return {"path": selected}
 

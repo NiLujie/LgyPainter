@@ -128,6 +128,7 @@ def apply_environment(config: dict[str, Any], data_dir: Path | None = None, port
     runtime = normalized["runtime"]
     values = {
         "LGP_DESKTOP_MODE": "1",
+        "APP_DEPLOYMENT_MODE": "local",
         "LGP_DESKTOP_VERSION": DESKTOP_VERSION,
         "LINGGANYA_API_KEYS": json.dumps(normalized["api"]["keys"]),
         "TASK_DB_FILE": str(root / "task_registry.sqlite3"),

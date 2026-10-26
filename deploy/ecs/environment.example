@@ -1,5 +1,6 @@
 # Initial private trial: listen only on loopback; configure secrets before public access.
 APP_HOST=127.0.0.1
+APP_DEPLOYMENT_MODE=cloud
 APP_PORT=9527
 APP_ACCESS_TOKEN=
 TASK_DB_FILE=/var/lib/lgypainter/task_registry.sqlite3

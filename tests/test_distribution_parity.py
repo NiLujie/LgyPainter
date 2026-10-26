@@ -25,6 +25,8 @@ class DistributionParityTests(unittest.TestCase):
         self.assertIn("from version import APP_VERSION", script)
         self.assertIn('"/DAppVersion=$AppVersion"', script)
         self.assertIn("LgyPainter-Desktop-Setup-$AppVersion.exe", script)
+        self.assertIn("--self-test", script)
+        self.assertIn("Get-FileHash -Algorithm SHA256", script)
 
     def test_local_cloud_desktop_serve_identical_product(self):
         script = '''
@@ -37,6 +39,9 @@ import app
 from fastapi.testclient import TestClient
 client = TestClient(app.app)
 config = client.get("/api/config").json()
+assert config["features"]["output_directory_picker"] == app._can_select_output_directory()
+if os.environ["PARITY_PROFILE"] == "cloud":
+    assert config["features"]["output_directory_picker"] is False
 assets = {}
 for path in ("/", "/assets/app.js", "/assets/styles.css", "/assets/creative-agent.js", "/assets/creative-agent.css"):
     response = client.get(path)
@@ -62,12 +67,13 @@ app.agent.shutdown()
                         DEFAULT_OUTPUT_DIR=str(data / "images"), DEFAULT_VIDEO_OUTPUT_DIR=str(data / "videos"),
                         LGP_DESKTOP_DOCUMENTS_DIR=str(data / "Documents"), LGP_DESKTOP_MODE="",
                         LINGGANYA_API_KEY="", LINGGANYA_API_KEYS="[]", DEEPSEEK_API_KEY="",
-                        APP_ACCESS_TOKEN="", ENABLE_REVEAL_OUTPUT_DIR="false")
+                        APP_ACCESS_TOKEN="", ENABLE_REVEAL_OUTPUT_DIR="false",
+                        APP_DEPLOYMENT_MODE="cloud" if profile == "cloud" else "local")
                     result = subprocess.run([sys.executable, "-c", script], cwd=data,
                         env=environment, text=True, capture_output=True, timeout=30)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     output = json.loads(result.stdout.splitlines()[-1])
-                    self.assertEqual(output.pop("picker"), profile == "desktop")
+                    output.pop("picker")
                     self.assertEqual(output["version"], APP_VERSION)
                     outputs.append(output)
         self.assertEqual(outputs[0], outputs[1])

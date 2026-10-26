@@ -64,6 +64,18 @@ try {
     & $Python -m PyInstaller @PyInstallerArgs
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller 构建失败。" }
 
+    $SelfTestReport = Join-Path $BuildDir "desktop-self-test.json"
+    $PackagedExe = Join-Path $DistDir "LgyPainter\LgyPainter.exe"
+    $Smoke = Start-Process -FilePath $PackagedExe -ArgumentList @("--self-test", "`"$SelfTestReport`"") -PassThru
+    if (-not $Smoke.WaitForExit(60000)) {
+        $Smoke.Kill()
+        throw "打包后的程序自检超时。"
+    }
+    $Smoke.Refresh()
+    if ($Smoke.ExitCode -ne 0 -or -not (Test-Path $SelfTestReport)) { throw "打包后的程序自检失败。" }
+    $Report = Get-Content -Raw -Encoding utf8 $SelfTestReport | ConvertFrom-Json
+    if (-not $Report.ok) { throw "打包后的程序自检失败：$($Report.error)" }
+
     $IsccPath = ""
     $Iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
     if ($Iscc) {
@@ -85,6 +97,8 @@ try {
 
     $Installer = Join-Path $ReleaseDir "LgyPainter-Desktop-Setup-$AppVersion.exe"
     if (-not (Test-Path $Installer)) { throw "未在预期位置找到安装包：$Installer" }
+    $Checksum = (Get-FileHash -Algorithm SHA256 $Installer).Hash.ToLower()
+    [IO.File]::WriteAllText((Join-Path $ReleaseDir "SHA256SUMS.txt"), "$Checksum  $([IO.Path]::GetFileName($Installer))`n")
     Write-Host "`n构建完成：$Installer" -ForegroundColor Green
 }
 finally {

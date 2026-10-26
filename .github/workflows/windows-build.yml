@@ -19,5 +19,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: LgyPainter-Windows-installer
-          path: release/windows/*.exe
+          path: |
+            release/windows/*.exe
+            release/windows/SHA256SUMS.txt
+            build/desktop-self-test.json
           if-no-files-found: error

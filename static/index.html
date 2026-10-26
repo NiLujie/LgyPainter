@@ -7,8 +7,8 @@
   <title>LgyPainter · 灵感鸭工作台</title>
   <link rel="icon" type="image/png" href="/assets/logo-goose.png">
   <link rel="apple-touch-icon" href="/assets/logo-goose.png">
-  <link rel="stylesheet" href="/assets/styles.css?v=5.9.0-beta.3">
-  <link rel="stylesheet" href="/assets/creative-agent.css?v=5.9.0-beta.3">
+  <link rel="stylesheet" href="/assets/styles.css?v=5.9.0">
+  <link rel="stylesheet" href="/assets/creative-agent.css?v=5.9.0">
 </head>
 <body>
   <div class="ambient ambient-one"></div>
@@ -61,7 +61,7 @@
             <div class="video-settings">
               <div class="panel-head"><div><span class="step warm">02</span><h3>设置图片</h3></div></div>
               <label class="field"><span>任务名称 <em>必填</em></span><input id="imageTitle" type="text" maxlength="80" required placeholder="例如：秋季产品概念图"></label>
-              <label class="field"><span>输出位置</span><div class="path-picker"><input id="imageOutputRoot" type="text" placeholder="默认保存位置"><button class="secondary-button folder-picker hidden" id="imageOutputPicker" type="button">选择文件夹</button></div><small class="field-hint">同名任务会归入同一项目文件夹，每次创建保留独立批次。</small></label>
+              <label class="field"><span>输出位置</span><div class="path-picker"><input id="imageOutputRoot" type="text" readonly placeholder="使用默认保存位置" aria-label="图片输出位置（通过选择文件夹设置）"><button class="secondary-button folder-picker hidden" id="imageOutputPicker" type="button">选择文件夹</button><button class="secondary-button output-reset" id="imageOutputReset" type="button">默认位置</button></div><small class="field-hint">点击选择文件夹，无需输入路径。同名任务归入同一项目，每次创建保留独立批次。</small></label>
               <label class="field"><span>模型</span><select id="quickModel"></select></label>
               <div class="model-capability" id="imageCapabilityText"></div>
               <label class="field"><span>画布尺寸</span><select id="quickSize"></select></label>
@@ -89,7 +89,7 @@
             <div class="video-settings">
               <div class="panel-head"><div><span class="step warm">02</span><h3>设置视频</h3></div></div>
               <label class="field"><span>任务名称 <em>必填</em></span><input id="videoTitle" type="text" maxlength="80" required placeholder="例如：新品发布短片"></label>
-              <label class="field"><span>输出位置</span><div class="path-picker"><input id="videoOutputRoot" type="text" placeholder="默认保存位置"><button class="secondary-button folder-picker hidden" id="videoOutputPicker" type="button">选择文件夹</button></div><small class="field-hint">同名任务会归入同一项目文件夹，每次创建保留独立批次。</small></label>
+              <label class="field"><span>输出位置</span><div class="path-picker"><input id="videoOutputRoot" type="text" readonly placeholder="使用默认保存位置" aria-label="视频输出位置（通过选择文件夹设置）"><button class="secondary-button folder-picker hidden" id="videoOutputPicker" type="button">选择文件夹</button><button class="secondary-button output-reset" id="videoOutputReset" type="button">默认位置</button></div><small class="field-hint">点击选择文件夹，无需输入路径。同名任务归入同一项目，每次创建保留独立批次。</small></label>
               <label class="field"><span>模型</span><select id="videoModel"></select></label>
               <div class="field-row two">
                 <label class="field"><span>时长</span><select id="videoSeconds"></select></label>
@@ -191,7 +191,7 @@
     </div>
     <form id="agentChatForm" class="agent-composer"><label class="field"><span>你的需求或补充</span><textarea id="agentInput" rows="3" maxlength="8000" placeholder="例如：20张超市购物监控图，取货的手与上半身可见，不描述面部" required></textarea></label><div class="agent-actions"><button id="agentNew" class="text-button" type="button">新对话</button><button id="agentStop" class="secondary-button" type="button" hidden>停止处理</button><button id="agentSend" class="primary-button" type="submit">发送需求</button></div></form>
   </aside>
-  <script src="/assets/app.js?v=5.9.0-beta.3" defer></script>
-  <script src="/assets/creative-agent.js?v=5.9.0-beta.3" defer></script>
+  <script src="/assets/app.js?v=5.9.0" defer></script>
+  <script src="/assets/creative-agent.js?v=5.9.0" defer></script>
 </body>
 </html>

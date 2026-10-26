@@ -84,7 +84,7 @@ class CreativeAgent:
     def api_key(self):
         if self.settings_path.is_file():
             try:
-                key = json.loads(self.settings_path.read_text())["api_key"].strip()
+                key = json.loads(self.settings_path.read_text(encoding="utf-8"))["api_key"].strip()
                 if key:
                     return key
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -115,7 +115,7 @@ class CreativeAgent:
             raise ValueError("请先配置 DeepSeek API Key")
         if role not in ("interview", "constructor", "reviewer"):
             raise ValueError("未知的创作角色")
-        system = (ROLE_ROOT / role / "SKILL.md").read_text()
+        system = (ROLE_ROOT / role / "SKILL.md").read_text(encoding="utf-8")
         try:
             response = requests.post(DEEPSEEK_URL, headers={"Authorization": f"Bearer {key}"},
                 json={"model": DEEPSEEK_MODEL, "messages": [

@@ -622,6 +622,8 @@ function resetVideoCreation() {
 }
 
 async function chooseOutputDirectory(target) {
+  const button = $(target).parentElement.querySelector(".folder-picker");
+  setButtonLoading(button, true);
   try {
     const result = await api("/api/output-directory/select", {method:"POST"});
     if (result.path) {
@@ -629,6 +631,7 @@ async function chooseOutputDirectory(target) {
       toast("已选择输出位置", "success");
     }
   } catch (error) { toast(error.message, "error"); }
+  finally { setButtonLoading(button, false); }
 }
 
 async function refreshWithFeedback(button, requests, message) {
@@ -666,6 +669,15 @@ function bindEvents() {
   $("#videoPromptFile").addEventListener("change", event => event.target.files[0] && importPromptFile(event.target.files[0], "#videoPrompts", updateVideoEstimate));
   $("#imageOutputPicker").addEventListener("click", () => chooseOutputDirectory("#imageOutputRoot"));
   $("#videoOutputPicker").addEventListener("click", () => chooseOutputDirectory("#videoOutputRoot"));
+  for (const media of ["image", "video"]) {
+    $(`#${media}OutputRoot`).addEventListener("click", () => {
+      if (state.config?.features?.output_directory_picker) chooseOutputDirectory(`#${media}OutputRoot`);
+    });
+    $(`#${media}OutputReset`).addEventListener("click", () => {
+      $(`#${media}OutputRoot`).value = "";
+      toast("已恢复默认输出位置", "success");
+    });
+  }
   $("#drawerClose").addEventListener("click", closeDrawer); $("#drawerBackdrop").addEventListener("click", closeDrawer);
   $("#previewClose").addEventListener("click", closePreview); $("#previewModal").addEventListener("click", event => { if (event.target === $("#previewModal")) closePreview(); });
   $("#previewPrev").addEventListener("click", () => movePreview(-1));
