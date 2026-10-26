@@ -160,7 +160,10 @@ class BatchConcurrencyTests(unittest.TestCase):
             store.bind_provider_task(item["id"], "provider-video", "key-bound")
             manager = BatchManager(store)
 
-            with patch.object(batch_manager, "resume_video_and_wait",
+            # The scheduler needs capacity even when the provider call is mocked.
+            # Never rely on the developer's .env Key pool (CI has no credentials).
+            with patch.object(batch_manager, "key_pool", KeyPool(["test-resume-key"])), \
+                 patch.object(batch_manager, "resume_video_and_wait",
                               return_value=("provider-video", ["remote.mp4"], "ok")) as resume, \
                  patch.object(batch_manager, "generate_video_and_wait") as submit, \
                  patch.object(BatchManager, "_materialize_results",
