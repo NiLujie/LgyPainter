@@ -13,12 +13,12 @@ $ReleaseDir = Join-Path $ProjectRoot "release\windows"
 $IconPath = Join-Path $ProjectRoot "static\logo-goose-desktop.ico"
 
 function New-BuildVirtualEnvironment {
-    if (Get-Command py -ErrorAction SilentlyContinue) {
-        & py -3 -m venv --system-site-packages $VenvDir
+    if (Get-Command python -ErrorAction SilentlyContinue) {
+        & python -m venv $VenvDir
         return
     }
-    if (Get-Command python -ErrorAction SilentlyContinue) {
-        & python -m venv --system-site-packages $VenvDir
+    if (Get-Command py -ErrorAction SilentlyContinue) {
+        & py -3 -m venv $VenvDir
         return
     }
     throw "未找到 Python。请安装 64 位 Python 3.10 或更高版本并重新执行。"

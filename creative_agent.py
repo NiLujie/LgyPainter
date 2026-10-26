@@ -2,7 +2,6 @@
 from __future__ import annotations
 import json
 import os
-import sqlite3
 import threading
 import time
 import uuid
@@ -14,6 +13,7 @@ from config import IMAGE_MODELS, MAX_IMAGES_PER_BATCH, MAX_VIDEOS_PER_BATCH
 from creative_workflow import (LAYER_LABELS, METHOD_VERSION, digest, local_issues,
     missing_information, plan_variations, snapshot, validate_brief, validate_draft)
 from video_models import public_video_models
+from sqlite_utils import database_connection
 
 DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
 DEEPSEEK_MODEL = "deepseek-flash"
@@ -43,7 +43,7 @@ class CreativeAgent:
                     self.write(conn, data)
 
     def connect(self):
-        return sqlite3.connect(self.db_path, timeout=20)
+        return database_connection(self.db_path, timeout=20)
 
     @staticmethod
     def write(conn, data):

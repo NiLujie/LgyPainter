@@ -8,6 +8,8 @@ import threading
 import time
 import uuid
 from typing import Iterable
+from contextlib import contextmanager
+from sqlite_utils import database_connection
 
 
 class BatchStore:
@@ -16,16 +18,17 @@ class BatchStore:
         self._init_lock = threading.Lock()
         self._initialized = False
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def _connect(self):
         parent = os.path.dirname(self.db_path)
         if parent:
             os.makedirs(parent, exist_ok=True)
-        conn = sqlite3.connect(self.db_path, timeout=20)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("PRAGMA foreign_keys=ON")
-        conn.execute("PRAGMA busy_timeout=10000")
-        return conn
+        with database_connection(self.db_path, timeout=20) as conn:
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA foreign_keys=ON")
+            conn.execute("PRAGMA busy_timeout=10000")
+            yield conn
 
     def initialize(self) -> None:
         if self._initialized:

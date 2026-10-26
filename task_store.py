@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import os
-import sqlite3
 import threading
 import time
+from contextlib import contextmanager
+from sqlite_utils import database_connection
 
 
 class TaskStore:
@@ -13,13 +14,14 @@ class TaskStore:
         self._init_lock = threading.Lock()
         self._initialized = False
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def _connect(self):
         parent = os.path.dirname(self.db_path)
         if parent:
             os.makedirs(parent, exist_ok=True)
-        conn = sqlite3.connect(self.db_path, timeout=10)
-        conn.execute("PRAGMA journal_mode=WAL")
-        return conn
+        with database_connection(self.db_path, timeout=10) as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
+            yield conn
 
     def _initialize(self) -> None:
         if self._initialized:
