@@ -87,6 +87,7 @@ class BatchConcurrencyTests(unittest.TestCase):
             active = 0
             peak = 0
             lock = threading.Lock()
+            first_wave_ready = threading.Event()
 
             def fake_generate(_model, _prompt, _size, _save_dir,
                               on_submitted=None, **_kwargs):
@@ -94,9 +95,11 @@ class BatchConcurrencyTests(unittest.TestCase):
                 with lock:
                     active += 1
                     peak = max(peak, active)
+                    if active == 10:
+                        first_wave_ready.set()
                 if on_submitted:
                     on_submitted(f"provider-{threading.get_ident()}", "key-test")
-                time.sleep(0.03)
+                self.assertTrue(first_wave_ready.wait(10), "scheduler did not fill ten slots")
                 with lock:
                     active -= 1
                 return "provider", ["fake-result"], "ok"
@@ -105,7 +108,7 @@ class BatchConcurrencyTests(unittest.TestCase):
                  patch.object(batch_manager, "generate_and_wait", side_effect=fake_generate), \
                  patch.object(BatchManager, "_materialize_results", return_value=["result.png"]):
                 manager.submit(batch_id)
-                deadline = time.time() + 5
+                deadline = time.time() + 15
                 while time.time() < deadline:
                     status = store.get_batch(batch_id)["status"]
                     if status in {"completed", "failed", "partial"}:
@@ -195,6 +198,7 @@ class BatchConcurrencyTests(unittest.TestCase):
             active = 0
             peak = 0
             lock = threading.Lock()
+            first_wave_ready = threading.Barrier(6, timeout=10)
 
             def fake_video(_payload, _save_dir, on_submitted=None):
                 nonlocal active, peak
@@ -203,7 +207,7 @@ class BatchConcurrencyTests(unittest.TestCase):
                     peak = max(peak, active)
                 if on_submitted:
                     on_submitted(f"video-{threading.get_ident()}", "key-test")
-                time.sleep(0.03)
+                first_wave_ready.wait()
                 with lock:
                     active -= 1
                 return "video", [os.path.join(tmp, "result.mp4")], "ok"
@@ -212,7 +216,7 @@ class BatchConcurrencyTests(unittest.TestCase):
                  patch.object(batch_manager, "generate_video_and_wait", side_effect=fake_video), \
                  patch.object(BatchManager, "_materialize_results", return_value=["result.mp4"]):
                 manager.submit(batch_id)
-                deadline = time.time() + 5
+                deadline = time.time() + 15
                 while time.time() < deadline:
                     if store.get_batch(batch_id)["status"] in {"completed", "failed", "partial"}:
                         break
