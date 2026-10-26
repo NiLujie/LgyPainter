@@ -1,0 +1,33 @@
+[Unit]
+Description=LgyPainter creative-agent trial
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=lgypainter
+Group=lgypainter
+WorkingDirectory=/opt/lgypainter/current
+EnvironmentFile=/etc/lgypainter/environment
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/lgypainter/venv/bin/python -m uvicorn app:app --host 127.0.0.1 --port 9527 --workers 1 --no-access-log
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=45
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/lgypainter
+MemoryAccounting=true
+MemoryHigh=700M
+MemoryMax=1G
+TasksMax=128
+LimitNOFILE=4096
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

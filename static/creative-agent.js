@@ -23,6 +23,7 @@
     $('#agentSubmit').disabled = busy || dirty || session?.stage !== 'ready';
     $('#agentExpand').disabled = busy || !session?.confirmed_hash;
     $('#agentSend').textContent = session?.busy ? '正在处理…' : '发送需求';
+    $('#agentSend').disabled = busy || !config?.configured;
     $('#agentConfirm').textContent = $('#agentMode').value === 'auto' ? '确认需求，审校后自动生成' : '确认需求并生成样例';
   }
   function modelFields(draft = {}) {
@@ -107,22 +108,26 @@
     const saved = await request(prefix + session.id + '/draft','PUT',{draft, revision:session.revision});
     dirty = false; render(saved);
   }
-  function configurationNote() {
-    $('#agentConfigNote').textContent = config.configured
-      ? `${config.provider} · ${config.model}。需求和提示词会发送给DeepSeek；任务按已确认的执行方式处理。`
-      : '请先在设置中填写DeepSeek API Key，或在.env中配置后重启。';
+  function showSettings(show) {
+    $('#agentSettingsPanel').hidden = !show;
+    $('#agentSettingsToggle').setAttribute('aria-expanded', String(show));
+    if (!show) $('#agentKey').value = '';
+  }
+  function configurationSettings() {
+    $('#agentKeyNotice').hidden = config.configured;
+    showSettings(!config.configured);
   }
   async function open() {
     panel().hidden = false; document.body.classList.add('agent-open');
     $('#agentToggle').setAttribute('aria-expanded','true');
-    catalog = state.config || await api('/api/config'); config = await api('/api/agent/config'); configurationNote();
+    catalog = state.config || await api('/api/config'); config = await api('/api/agent/config'); configurationSettings();
     const sid = localStorage.getItem('lgypainter_agent_session');
     if (!session && sid) {
       try { session = await api(prefix + sid); } catch(error) { if(error.message !== '对话不存在') throw error; }
     }
     if (!session) session = await request('/api/agent/sessions','POST');
     localStorage.setItem('lgypainter_agent_session',session.id); render(session);
-    $('#agentInput').focus(); if (!timer) timer = setInterval(poll,1800);
+    $(config.configured ? '#agentInput' : '#agentKey').focus(); if (!timer) timer = setInterval(poll,1800);
   }
   function close() {
     panel().hidden = true; document.body.classList.remove('agent-open');
@@ -143,11 +148,16 @@
     $('#agentDraft').addEventListener('input',()=>{dirty=true; controls();});
     $('#agentMedia').onchange=()=>modelFields(); $('#agentModel').onchange=()=>options();
     $('#agentMode').onchange=controls;
+    $('#agentSettingsToggle').onclick=()=>{
+      showSettings(!config?.configured || $('#agentSettingsPanel').hidden);
+      if (!$('#agentSettingsPanel').hidden) $('#agentKey').focus();
+    };
     $('#agentSettingsForm').onsubmit=e=>{e.preventDefault();action(async()=>{
       config=await request('/api/agent/config','PUT',{api_key:$('#agentKey').value}); $('#agentKey').value='';
-      configurationNote(); toast('DeepSeek Key已保存','success');
+      configurationSettings(); $('#agentInput').focus(); toast('DeepSeek Key已保存','success');
     });};
     $('#agentChatForm').onsubmit=e=>{e.preventDefault();action(async()=>{
+      if (!config?.configured) { showSettings(true); $('#agentKey').focus(); return; }
       await save(); const message=$('#agentInput').value.trim(); if(!message)return;
       render(await request(prefix+session.id+'/messages','POST',{message})); $('#agentInput').value='';
     });};

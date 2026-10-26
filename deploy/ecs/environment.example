@@ -1,0 +1,14 @@
+# Initial private trial: listen only on loopback; configure secrets before public access.
+APP_HOST=127.0.0.1
+APP_PORT=9527
+APP_ACCESS_TOKEN=
+TASK_DB_FILE=/var/lib/lgypainter/task_registry.sqlite3
+UPLOAD_DIR=/var/lib/lgypainter/runtime_uploads
+ENABLE_REVEAL_OUTPUT_DIR=false
+MAX_ACTIVE_BATCHES=2
+GLOBAL_GENERATION_CONCURRENCY=2
+KEY_MAX_CONCURRENCY=1
+MAX_IMAGES_PER_BATCH=1000
+MAX_VIDEOS_PER_BATCH=50
+LINGGANYA_API_KEYS=[]
+DEEPSEEK_API_KEY=
