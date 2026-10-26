@@ -39,6 +39,7 @@ from config import (
 from image_utils import PROMPT_FILE_EXTS, parse_prompt_file
 from video_models import build_video_payload, public_video_models
 from creative_agent import CreativeAgent
+from version import APP_VERSION
 
 logging.basicConfig(
     level=logging.INFO,
@@ -70,7 +71,7 @@ async def lifespan(_app: FastAPI):
     manager.shutdown()
 
 
-app = FastAPI(title="LgyPainter", version="5.9.0-beta.2", lifespan=lifespan)
+app = FastAPI(title="LgyPainter", version=APP_VERSION, lifespan=lifespan)
 app.mount("/assets", StaticFiles(directory=STATIC_DIR), name="assets")
 app.mount("/generated", StaticFiles(directory=OUTPUT_ROOT), name="generated")
 app.mount("/generated-videos", StaticFiles(directory=VIDEO_OUTPUT_ROOT), name="generated-videos")
@@ -219,7 +220,7 @@ def index():
 def get_config():
     return {
         "app_name": "LgyPainter",
-        "version": "5.9.0-beta.2",
+        "version": APP_VERSION,
         "models": MODEL_SIZES,
         "image_models": IMAGE_MODELS,
         "video_models": public_video_models(),

@@ -1,0 +1,5 @@
+-r requirements.txt
+
+# Desktop runtime (Windows 11: Edge WebView2 is normally preinstalled)
+pywebview>=5.3
+PyYAML>=6.0

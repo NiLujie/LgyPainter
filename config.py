@@ -56,8 +56,8 @@ MODEL_SIZES: dict[str, list[str]] = {
 }
 
 # ---- 本地存储 ----
-DEFAULT_OUTPUT_DIR = "generated_images"
-DEFAULT_VIDEO_OUTPUT_DIR = "generated_videos"
+DEFAULT_OUTPUT_DIR = os.getenv("DEFAULT_OUTPUT_DIR", "generated_images")
+DEFAULT_VIDEO_OUTPUT_DIR = os.getenv("DEFAULT_VIDEO_OUTPUT_DIR", "generated_videos")
 TASK_DB_FILE = os.getenv("TASK_DB_FILE", "task_registry.sqlite3")
 UPLOAD_DIR = os.getenv("UPLOAD_DIR", "runtime_uploads")
 

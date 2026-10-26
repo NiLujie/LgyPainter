@@ -7,8 +7,8 @@
   <title>LgyPainter · 灵感鸭工作台</title>
   <link rel="icon" type="image/png" href="/assets/logo-goose.png">
   <link rel="apple-touch-icon" href="/assets/logo-goose.png">
-  <link rel="stylesheet" href="/assets/styles.css?v=5.9.0-beta.2">
-  <link rel="stylesheet" href="/assets/creative-agent.css?v=5.9.0-beta.2-key-settings">
+  <link rel="stylesheet" href="/assets/styles.css?v=5.9.0-beta.3">
+  <link rel="stylesheet" href="/assets/creative-agent.css?v=5.9.0-beta.3">
 </head>
 <body>
   <div class="ambient ambient-one"></div>
@@ -164,7 +164,7 @@
     <header class="agent-head"><div><h2>创作助手 <small>Beta</small></h2><p>说说你想做什么</p></div><div class="agent-head-actions"><button class="secondary-button" id="agentSettingsToggle" type="button" aria-controls="agentSettingsPanel" aria-expanded="false">设置</button><button class="icon-button" id="agentClose" aria-label="收起创作助手">×</button></div></header>
     <div class="agent-scroll">
       <p id="agentKeyNotice" class="agent-key-notice" role="status" hidden>尚未配置 DeepSeek API Key，请先添加可用的 Key，再开始对话。</p>
-      <section id="agentSettingsPanel" class="agent-settings" aria-label="DeepSeek 设置" hidden><form id="agentSettingsForm"><label class="field"><span>DeepSeek API Key</span><input id="agentKey" type="password" autocomplete="off" placeholder="sk-…" required maxlength="512"></label><p class="field-hint">保存到本机。固定使用 DeepSeek 官方接口；Key 不会显示在聊天中。</p><button class="secondary-button" type="submit">保存 Key</button></form></section>
+      <section id="agentSettingsPanel" class="agent-settings" aria-label="DeepSeek 设置" hidden><form id="agentSettingsForm"><label class="field"><span>DeepSeek API Key</span><input id="agentKey" type="password" autocomplete="off" placeholder="sk-…" required maxlength="512"></label><p class="field-hint">保存到运行服务的设备（本地电脑或云服务器）。固定使用 DeepSeek 官方接口；Key 不会显示在聊天中。</p><button class="secondary-button" type="submit">保存 Key</button></form></section>
       <p class="agent-stage" id="agentStage" role="status">需求采访</p>
       <div class="agent-messages" id="agentMessages" aria-live="polite"></div>
       <p id="agentError" class="agent-error" role="alert"></p>
@@ -191,7 +191,7 @@
     </div>
     <form id="agentChatForm" class="agent-composer"><label class="field"><span>你的需求或补充</span><textarea id="agentInput" rows="3" maxlength="8000" placeholder="例如：20张超市购物监控图，取货的手与上半身可见，不描述面部" required></textarea></label><div class="agent-actions"><button id="agentNew" class="text-button" type="button">新对话</button><button id="agentStop" class="secondary-button" type="button" hidden>停止处理</button><button id="agentSend" class="primary-button" type="submit">发送需求</button></div></form>
   </aside>
-  <script src="/assets/app.js?v=5.9.0-beta.2" defer></script>
-  <script src="/assets/creative-agent.js?v=5.9.0-beta.2-key-settings" defer></script>
+  <script src="/assets/app.js?v=5.9.0-beta.3" defer></script>
+  <script src="/assets/creative-agent.js?v=5.9.0-beta.3" defer></script>
 </body>
 </html>

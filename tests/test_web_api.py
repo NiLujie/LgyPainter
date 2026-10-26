@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 import app as web_app
 from app import BatchCreate, _build_items
 from batch_store import BatchStore
+from version import APP_VERSION
 
 
 class BatchPayloadTests(unittest.TestCase):
@@ -63,11 +64,11 @@ class WebApiTests(unittest.TestCase):
     def test_config_exposes_shared_pool_limits(self):
         response = self.client.get("/api/config")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["version"], "5.9.0-beta.2")
+        self.assertEqual(response.json()["version"], APP_VERSION)
         self.assertTrue(response.json()["features"]["task_pagination"])
         self.assertTrue(response.json()["features"]["usage_statistics"])
         limits = response.json()["limits"]
-        self.assertEqual(limits["max_active_batches"], 2)
+        self.assertEqual(limits["max_active_batches"], web_app.MAX_ACTIVE_BATCHES)
         self.assertEqual(limits["global_generation_concurrency"], 0)
         self.assertIsNone(limits["generation_concurrency_per_batch"])
         self.assertEqual(limits["max_images_per_batch"], 1000)
