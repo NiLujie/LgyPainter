@@ -75,6 +75,24 @@ class CreativeAgent:
                         self.write(conn, data)
         self.executor.shutdown(wait=False, cancel_futures=True)
 
+    def history(self, limit=30, offset=0):
+        """只返回摘要，不加载批量提示词；按最近活动分页。"""
+        limit = max(1, min(int(limit), 100))
+        offset = max(0, int(offset))
+        with self.connect() as conn:
+            rows = conn.execute(
+                """SELECT id, json_extract(data, '$.updated_at'),
+                   COALESCE(json_extract(data, '$.brief.task.title'),
+                            json_extract(data, '$.messages[0].content'), '新对话'),
+                   COALESCE(json_extract(data, '$.stage'), 'interview'),
+                   json_extract(data, '$.busy'), json_extract(data, '$.batch_id')
+                   FROM creative_sessions
+                   ORDER BY json_extract(data, '$.updated_at') DESC, id
+                   LIMIT ? OFFSET ?""", (limit + 1, offset)).fetchall()
+        return {"items": [dict(id=r[0], updated_at=r[1], title=str(r[2])[:80],
+                               stage=r[3], busy=bool(r[4]), batch_id=r[5])
+                          for r in rows[:limit]], "has_more": len(rows) > limit}
+
     def create(self):
         data = dict(id=uuid.uuid4().hex, messages=[], draft=None, revision=0, busy=False,
                     error="", batch_id=None, submitting=False)
@@ -196,7 +214,7 @@ class CreativeAgent:
         brief["questions"] = questions
         data.update(brief=brief, draft=deepcopy(brief["task"]), stage="interview" if questions else "brief_ready")
         data["revision"] += 1
-        data["messages"].append({"role": "assistant", "content": reply[:12000]})
+        data["messages"].append({"role": "assistant", "speaker": "interview", "content": reply[:12000]})
         data["busy"] = False
         self.persist(data, operation)
 

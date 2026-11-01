@@ -51,6 +51,16 @@ class BatchStoreTests(unittest.TestCase):
         statuses = [item["status"] for item in self.store.list_items(batch_id)]
         self.assertEqual(statuses, ["running", "cancelled"])
 
+    def test_cancelled_pending_item_cannot_be_started_by_stale_worker(self):
+        batch_id = self.store.create_batch("quick", "stop", "model", "size", self.tmp.name,
+                                          [{"prompt": "one"}])
+        item = self.store.list_items(batch_id)[0]
+        self.store.request_cancel(batch_id)
+        self.assertFalse(self.store.set_item_running(item["id"]))
+        self.store.cancel_pending_items(batch_id)
+        self.assertFalse(self.store.set_item_running(item["id"]))
+        self.assertEqual(self.store.list_items(batch_id)[0]["status"], "cancelled")
+
     def test_interrupted_video_resumes_existing_provider_task(self):
         batch_id = self.store.create_batch(
             "video", "resume", "gemini_omni_flash", "16:9", self.tmp.name,
@@ -72,6 +82,53 @@ class BatchStoreTests(unittest.TestCase):
 
 
 class BatchConcurrencyTests(unittest.TestCase):
+    def test_key_lease_remains_busy_until_submitted_request_finishes_after_cancel(self):
+        import generation_service
+        from task_store import TaskStore
+        with tempfile.TemporaryDirectory() as tmp:
+            store = BatchStore(os.path.join(tmp, "batches.sqlite3"))
+            bid = store.create_batch("quick", "stop", "model", "size", tmp,
+                                     [{"prompt": "one"}, {"prompt": "two"}])
+            pool = KeyPool(["fake-test-key"])
+            manager = BatchManager(store)
+            def poll(*args):
+                store.request_cancel(bid)
+                store.cancel_pending_items(bid)
+                self.assertEqual(pool.snapshot()[0]["inflight"], 1)
+            try:
+                with patch.object(batch_manager, "key_pool", pool), \
+                     patch.object(generation_service, "key_pool", pool), \
+                     patch.object(generation_service, "task_store", TaskStore(os.path.join(tmp, "tasks.sqlite3"))), \
+                     patch.object(generation_service, "submit_task", return_value="provider-test"), \
+                     patch.object(generation_service, "poll_task", side_effect=poll), \
+                     patch.object(generation_service, "fetch_results", return_value=(["test-result"], "ok")), \
+                     patch.object(manager, "_materialize_results", return_value=["test.png"]):
+                    manager._run_batch(bid)
+                self.assertEqual(pool.snapshot()[0]["inflight"], 0)
+                self.assertEqual(pool.snapshot()[0]["successes"], 1)
+                self.assertEqual(store.get_batch(bid)["succeeded"], 1)
+                self.assertEqual(store.get_batch(bid)["cancelled"], 1)
+            finally:
+                manager.shutdown()
+
+    def test_cancel_during_slot_wait_marks_remaining_items_and_releases_slots(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = BatchStore(os.path.join(tmp, "batches.sqlite3"))
+            bid = store.create_batch("quick", "stop", "model", "size", tmp,
+                                     [{"prompt": "one"}, {"prompt": "two"}])
+            manager = BatchManager(store)
+            def cancel_while_acquiring(*args, **kwargs):
+                store.request_cancel(bid)
+                return False
+            try:
+                with patch.object(manager._slots, "acquire", side_effect=cancel_while_acquiring):
+                    manager._run_batch(bid)
+                self.assertEqual(store.get_batch(bid)["cancelled"], 2)
+                self.assertEqual(store.get_batch(bid)["status"], "cancelled")
+                self.assertEqual(manager.status()["global_running"], 0)
+            finally:
+                manager.shutdown()
+
     def test_configured_capacity_allows_five_shared_batches(self):
         self.assertGreaterEqual(MAX_ACTIVE_BATCHES, 1)
         self.assertLessEqual(MAX_ACTIVE_BATCHES, 5)

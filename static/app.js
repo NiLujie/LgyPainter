@@ -198,7 +198,7 @@ function renderTasks() {
     const percent = progress(batch);
     const mediaLabel = batch.media_type === "video" ? "视频" : "图片";
     const details = batch.media_type === "video" && batch.request ? ` · ${batch.request.seconds}秒${batch.request.resolution ? ` · ${batch.request.resolution}` : ""}` : "";
-    return `<article class="task-card" data-id="${batch.id}"><div class="task-title"><strong><span class="media-tag media-${batch.media_type}">${mediaLabel}</span>${escapeHtml(batch.title)}</strong><small>${escapeHtml(batch.model)} · ${escapeHtml(batch.size)}${details} · ${formatTime(batch.created_at)}</small></div><div class="task-progress"><p><span>${batch.succeeded} 成功 · ${batch.failed} 失败</span><b>${percent}%</b></p><div class="progress-track"><i style="width:${percent}%"></i></div></div><span class="status-badge status-${batch.status}">${statusLabel(batch.status)}</span><span class="task-arrow">›</span></article>`;
+    return `<article class="task-card" data-id="${batch.id}"><div class="task-title"><strong><span class="media-tag media-${batch.media_type}">${mediaLabel}</span>${escapeHtml(batch.title)}</strong><small>${escapeHtml(batch.model)} · ${escapeHtml(batch.size)}${details} · ${formatTime(batch.created_at)}</small></div><div class="task-progress"><p><span>${batch.succeeded} 成功 · ${batch.failed} 失败</span><b>${percent}%</b></p><div class="progress-track"><i style="width:${percent}%"></i></div></div><span class="status-badge status-${batch.status}">${batch.cancel_requested && ['queued','running'].includes(batch.status) ? '停止中 · 等待已提交项' : statusLabel(batch.status)}</span><span class="task-arrow">›</span></article>`;
   }).join("");
   $$(".task-card", root).forEach(card => card.addEventListener("click", () => openBatch(card.dataset.id)));
   renderPagination($("#taskPagination"), state.taskPagination, page => { state.taskPage = page; loadBatches(); });
@@ -227,13 +227,15 @@ async function openBatch(batchId, page = 1) {
   try {
     const batch = await api(`/api/batches/${batchId}?page=${page}&page_size=24`);
     $("#drawerTitle").textContent = batch.title;
-    const canCancel = ["queued","running"].includes(batch.status);
+    const active = ["queued","running"].includes(batch.status);
+    const canCancel = active && !batch.cancel_requested;
     const canRetry = batch.failed || batch.cancelled;
-    const canDelete = !canCancel;
+    const canDelete = !active;
     const sourceBatchId = batch.request?.source_batch_id;
     const revealEnabled = Boolean(state.config?.features?.reveal_output_directory);
     $("#drawerContent").innerHTML = `
       <div class="drawer-summary"><div><strong>${batch.total}</strong><span>总任务</span></div><div><strong>${batch.succeeded}</strong><span>已成功</span></div><div><strong>${batch.failed}</strong><span>失败</span></div><div><strong>${batch.cancelled}</strong><span>已停止</span></div></div>
+      ${batch.cancel_requested && active ? '<p role="status">已停止提交新任务，正在等待已提交请求结束；这些请求仍占用 Key，结束后会自动释放。</p>' : ''}
       ${sourceBatchId ? `<div class="source-task"><span>来源任务</span><button class="text-button" id="openSourceBatch">${escapeHtml(sourceBatchId)}</button></div>` : ""}
       <div class="drawer-actions drawer-utilities"><button class="secondary-button" id="copyAllPrompts">复制全部 Prompt</button><button class="secondary-button" id="reuseBatch">基于此任务创建</button>${revealEnabled ? `<button class="secondary-button" id="revealOutput">打开结果文件夹</button>` : ""}<button class="secondary-button" id="copyOutputPath">复制输出路径</button></div>
       <div class="drawer-actions">${canCancel ? `<button class="secondary-button" id="cancelBatch">停止未提交任务</button>` : ""}${canRetry ? `<button class="secondary-button" id="retryBatch">原参数快速重试</button><button class="primary-button" id="resubmitBatch"><span>以新参数重新提交</span><b>↻</b></button>` : ""}${canDelete ? `<button class="danger-button" id="deleteBatch">删除任务</button>` : ""}</div>
@@ -466,7 +468,7 @@ async function batchAction(batchId, action) {
   try {
     const result = await api(`/api/batches/${batchId}/${action}`, {method:"POST"});
     toast(result.message || (action === "retry" ? `已重试 ${result.retried} 项` : "操作成功"), "success");
-    closeDrawer(); await loadBatches();
+    closeDrawer(); await Promise.all([loadBatches(), loadStatus()]);
   } catch (error) { toast(error.message, "error"); }
 }
 

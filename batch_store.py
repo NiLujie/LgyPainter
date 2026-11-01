@@ -390,12 +390,15 @@ class BatchStore:
                 (status, error[:500], now, start, complete, batch_id),
             )
 
-    def set_item_running(self, item_id: str) -> None:
+    def set_item_running(self, item_id: str) -> bool:
         now = time.time()
         with self._connect() as conn:
-            conn.execute(
+            cursor = conn.execute(
                 """UPDATE generation_items SET status='running', started_at=?,
-                   updated_at=?, error='' WHERE id=?""", (now, now, item_id))
+                   updated_at=?, error='' WHERE id=? AND status='pending'
+                   AND EXISTS (SELECT 1 FROM batches WHERE batches.id=generation_items.batch_id
+                               AND cancel_requested=0)""", (now, now, item_id))
+        return cursor.rowcount > 0
 
     def bind_provider_task(self, item_id: str, task_id: str, key_id: str) -> None:
         with self._connect() as conn:

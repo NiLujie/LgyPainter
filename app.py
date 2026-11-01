@@ -27,7 +27,7 @@ for variable in ("NO_PROXY", "no_proxy"):
     os.environ[variable] = ",".join(values)
 
 import uvicorn
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -521,9 +521,9 @@ def cancel_batch(batch_id: str):
         raise HTTPException(status_code=404, detail="批次不存在")
     if not store.request_cancel(batch_id):
         raise HTTPException(status_code=409, detail="当前状态不能停止")
+    store.cancel_pending_items(batch_id)
+    store.refresh_counts(batch_id)
     if batch["status"] == "queued":
-        store.cancel_pending_items(batch_id)
-        store.refresh_counts(batch_id)
         store.set_batch_status(batch_id, "cancelled")
     return {"ok": True, "message": "已停止提交新任务，正在运行的任务会完成"}
 
@@ -663,6 +663,11 @@ def agent_settings(payload: AgentSettings):
 @app.post("/api/agent/sessions", dependencies=[Depends(require_access)])
 def agent_create():
     return agent.create()
+
+
+@app.get("/api/agent/sessions", dependencies=[Depends(require_access)])
+def agent_history(limit: int = Query(30, ge=1, le=100), offset: int = Query(0, ge=0)):
+    return agent.history(limit, offset)
 
 
 @app.get("/api/agent/sessions/{sid}", dependencies=[Depends(require_access)])

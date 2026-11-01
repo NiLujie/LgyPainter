@@ -89,9 +89,15 @@ class BatchManager:
                                 batch_id,
                                 should_continue=lambda: not self.store.is_cancel_requested(batch_id)):
                             break
+                        if self.store.is_cancel_requested(batch_id):
+                            self._slots.release(batch_id)
+                            break
                         active[executor.submit(
                             self._process_item_with_slot, batch, item)] = item
 
+                    if self.store.is_cancel_requested(batch_id):
+                        self.store.cancel_pending_items(batch_id)
+                        self._slots.set_demand(batch_id, False)
                     if not active:
                         break
                     done, _ = wait(active, return_when=FIRST_COMPLETED)
@@ -130,7 +136,11 @@ class BatchManager:
             self._slots.release(batch["id"])
 
     def _process_item(self, batch: dict, item: dict) -> None:
-        self.store.set_item_running(item["id"])
+        if self.store.is_cancel_requested(batch["id"]):
+            self.store.cancel_pending_items(batch["id"])
+            return
+        if not self.store.set_item_running(item["id"]):
+            return
         provider_task_id = ""
 
         def on_submitted(task_id: str, key_id: str) -> None:

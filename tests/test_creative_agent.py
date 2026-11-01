@@ -70,6 +70,32 @@ class AgentTests(unittest.TestCase):
             post.assert_not_called()
         self.assertFalse(self.agent.get(data["id"])["busy"])
 
+    def test_history_paginates_summaries_and_restores_full_session(self):
+        first = self.ready_session()
+        first["updated_at"] = 10
+        first["messages"] = [{"role": "user", "content": "原始需求"}]
+        first["draft"]["prompts"] = ["saved prompt"]
+        with self.agent.connect() as conn:
+            self.agent.write(conn, first)
+        second = self.agent.create()
+        page = self.agent.history(limit=1)
+        self.assertTrue(page["has_more"])
+        self.assertEqual(page["items"][0]["id"], second["id"])
+        self.assertNotIn("draft", page["items"][0])
+        older = self.agent.history(limit=1, offset=1)
+        self.assertEqual(older["items"][0]["title"], "超市购物")
+        self.assertFalse(older["has_more"])
+        self.assertEqual(self.agent.get(first["id"])["draft"]["prompts"], ["saved prompt"])
+
+    def test_history_api_uses_summaries_and_validates_pagination(self):
+        data = self.agent.create()
+        with patch.object(web_app, "agent", self.agent), patch.object(web_app, "APP_ACCESS_TOKEN", ""):
+            client = TestClient(web_app.app)
+            response = client.get("/api/agent/sessions?limit=1")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["items"][0]["id"], data["id"])
+            self.assertEqual(client.get("/api/agent/sessions?offset=-1").status_code, 422)
+
     def test_interview_saves_brief_without_generating_prompts(self):
         data = self.agent.create()
         self.run_job(lambda: self.agent.start(data["id"], "做购物图"))

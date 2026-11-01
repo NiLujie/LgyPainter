@@ -7,8 +7,8 @@
   <title>LgyPainter · 灵感鸭工作台</title>
   <link rel="icon" type="image/png" href="/assets/logo-goose.png">
   <link rel="apple-touch-icon" href="/assets/logo-goose.png">
-  <link rel="stylesheet" href="/assets/styles.css?v=5.9.0">
-  <link rel="stylesheet" href="/assets/creative-agent.css?v=5.9.0">
+  <link rel="stylesheet" href="/assets/styles.css?v=5.9.1">
+  <link rel="stylesheet" href="/assets/creative-agent.css?v=5.9.1">
 </head>
 <body>
   <div class="ambient ambient-one"></div>
@@ -165,12 +165,17 @@
     <div class="agent-scroll">
       <p id="agentKeyNotice" class="agent-key-notice" role="status" hidden>尚未配置 DeepSeek API Key，请先添加可用的 Key，再开始对话。</p>
       <section id="agentSettingsPanel" class="agent-settings" aria-label="DeepSeek 设置" hidden><form id="agentSettingsForm"><label class="field"><span>DeepSeek API Key</span><input id="agentKey" type="password" autocomplete="off" placeholder="sk-…" required maxlength="512"></label><p class="field-hint">保存到运行服务的设备（本地电脑或云服务器）。固定使用 DeepSeek 官方接口；Key 不会显示在聊天中。</p><button class="secondary-button" type="submit">保存 Key</button></form></section>
-      <p class="agent-stage" id="agentStage" role="status">需求采访</p>
+      <details class="agent-history" id="agentHistory"><summary>历史对话</summary><div id="agentHistoryList"></div><button type="button" class="text-button" id="agentHistoryMore" hidden>加载更多</button></details>
+      <div class="agent-message assistant"><span class="agent-avatar" aria-hidden="true">✦</span><p class="agent-stage" id="agentStage" role="status">创作助手 · 需求采访</p></div>
       <div class="agent-messages" id="agentMessages" aria-live="polite"></div>
       <p id="agentError" class="agent-error" role="alert"></p>
-      <section id="agentBrief" hidden>
-        <div class="agent-draft-head"><h3>创作需求单</h3><small id="agentBriefState"></small></div>
+      <section id="agentQuestions" class="agent-questions" role="status" hidden><h3>需要你补充</h3><ul id="agentQuestionList"></ul><button type="button" class="secondary-button" id="agentAnswer">回答这些问题</button></section>
+      <details id="agentBrief" hidden>
+        <summary>创作需求单 <small id="agentBriefState"></small></summary>
         <div id="agentBriefContent"></div>
+      </details>
+      <section id="agentConfirmation" hidden>
+        <h3>确认需求与执行方式</h3><p id="agentConfirmSummary"></p>
         <label class="field"><span>本次执行方式</span><select id="agentMode"><option value="manual">先看样例，人工核验后提交</option><option value="auto">信任审校，通过后自动提交任务</option></select></label>
         <p class="field-hint">自动模式会生成全部提示词并审校，全部通过后按确认的数量提交；未通过或需要澄清时暂停。</p>
         <button id="agentConfirm" class="primary-button" type="button">确认需求并生成样例</button>
@@ -191,7 +196,7 @@
     </div>
     <form id="agentChatForm" class="agent-composer"><label class="field"><span>你的需求或补充</span><textarea id="agentInput" rows="3" maxlength="8000" placeholder="例如：20张超市购物监控图，取货的手与上半身可见，不描述面部" required></textarea></label><div class="agent-actions"><button id="agentNew" class="text-button" type="button">新对话</button><button id="agentStop" class="secondary-button" type="button" hidden>停止处理</button><button id="agentSend" class="primary-button" type="submit">发送需求</button></div></form>
   </aside>
-  <script src="/assets/app.js?v=5.9.0" defer></script>
-  <script src="/assets/creative-agent.js?v=5.9.0" defer></script>
+  <script src="/assets/app.js?v=5.9.1" defer></script>
+  <script src="/assets/creative-agent.js?v=5.9.1" defer></script>
 </body>
 </html>

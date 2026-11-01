@@ -7,6 +7,30 @@
     samples_ready:'样例已审校 · 确认方向后可继续', review_pending:'草稿已修改 · 需要重新审校',
     review_failed:'存在未通过项 · 请查看问题', ready:'审校通过 · 等待人工核验', submitted:'任务已提交'};
   const panel = () => $('#creativeAgent');
+  let historyOffset = 0;
+  async function history(reset = true) {
+    const offset = reset ? 0 : historyOffset;
+    const result = await api(`/api/agent/sessions?limit=30&offset=${offset}`);
+    if (reset) $('#agentHistoryList').replaceChildren();
+    for (const item of result.items) {
+      const button = document.createElement('button');
+      button.type = 'button'; button.className = 'agent-history-item';
+      button.dataset.sessionId = item.id;
+      button.setAttribute('aria-current', String(item.id === session?.id));
+      button.textContent = `${item.title} · ${stages[item.stage] || item.stage}${item.busy ? ' · 处理中' : ''}`;
+      button.onclick = () => action(async () => {
+        if ($('#agentInput').value.trim() && !window.confirm('当前输入尚未发送，切换后将清空。继续切换吗？')) return;
+        await save(); dirty = false;
+        render(await api(prefix + item.id));
+        localStorage.setItem('lgypainter_agent_session', session.id);
+        $('#agentInput').value = ''; $('#agentHistory').open = false;
+        $('#agentInput').focus();
+      });
+      $('#agentHistoryList').append(button);
+    }
+    historyOffset = offset + result.items.length;
+    $('#agentHistoryMore').hidden = !result.has_more;
+  }
   const report = error => { $('#agentError').textContent = error.message; };
   async function action(work) {
     if (acting) return;
@@ -21,6 +45,8 @@
     $('#agentStop').hidden = !session?.busy;
     $('#agentConfirm').disabled = busy || !session?.brief || session.stage === 'interview' || session.brief.questions.length > 0;
     $('#agentSubmit').disabled = busy || dirty || session?.stage !== 'ready';
+    if (session?.stage === 'submitted') $$('#agentDraft input, #agentDraft select, #agentDraft textarea, #agentDraft button').forEach(el => el.disabled = true);
+    $$('#agentHistoryList button, #agentHistoryMore').forEach(el => el.disabled = acting);
     $('#agentExpand').disabled = busy || !session?.confirmed_hash;
     $('#agentSend').textContent = session?.busy ? '正在处理…' : '发送需求';
     $('#agentSend').disabled = busy || !config?.configured;
@@ -60,17 +86,38 @@
       ['推荐的默认设定',b.assumptions.join('\n') || '无'], ['待澄清',b.questions.join('\n') || '信息已足够，可确认']];
     $('#agentBriefContent').innerHTML = `<dl class="agent-brief-list">${rows.map(([label,value])=>`<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl>`;
     $('#agentBriefState').textContent = data.confirmed_hash ? '已确认' : '待确认';
+    $('#agentConfirmSummary').textContent = `${d.title} · ${d.model} · ${d.size} · ${d.target_count} 条提示词 × 每条 ${d.count_per_prompt} 个，共 ${d.target_count*d.count_per_prompt} 个${d.media_type === 'video' ? '视频' : '图片'}`;
   }
   function render(data) {
+    const foldBrief = session?.id !== data.id ||
+      Boolean(data.busy && data.confirmed_hash && !session?.busy);
     session = data;
-    $('#agentMessages').replaceChildren(...data.messages.map(message => {
+    if (foldBrief) $('#agentBrief').open = false;
+    const messagesChanged = $('#agentMessages').dataset.messages !== JSON.stringify(data.messages);
+    const messages = data.messages.length ? data.messages : [{role:'assistant', speaker:'interview', content:'告诉我你想生成什么、用于哪里，以及大约需要多少张图片或多少个视频。缺少的细节我们可以逐步确认。'}];
+    if (messagesChanged) $('#agentMessages').replaceChildren(...messages.map(message => {
       const div = document.createElement('div'); div.className = `agent-message ${message.role}`;
-      div.textContent = message.content; return div;
+      const user = message.role === 'user';
+      // Older assistant messages are interview replies; speaker is optional for compatibility.
+      const interview = !user && (!message.speaker || message.speaker === 'interview');
+      const avatar = document.createElement('span'); avatar.className = 'agent-avatar'; avatar.setAttribute('aria-hidden','true');
+      avatar.textContent = user ? '●' : interview ? '访' : '✦';
+      const bubble = document.createElement('div'); bubble.className = 'agent-bubble';
+      const label = document.createElement('strong'); label.textContent = user ? '你' : interview ? '需求采访' : '创作助手';
+      const text = document.createElement('div'); text.textContent = message.content;
+      bubble.append(label,text); div.append(avatar,bubble); return div;
     }));
-    $('#agentStage').textContent = stages[data.stage] || '请补充需求';
+    $('#agentMessages').dataset.messages = JSON.stringify(data.messages);
+    $('#agentStage').textContent = `✦ 创作助手 · ${stages[data.stage] || '请补充需求'}`;
     $('#agentError').textContent = data.error || '';
     renderBrief(data);
-    $('#agentDraft').hidden = !data.brief;
+    const questions = data.brief?.questions || [];
+    $('#agentQuestions').hidden = !questions.length;
+    $('#agentQuestionList').replaceChildren(...questions.map(question => { const li = document.createElement('li'); li.textContent = question; return li; }));
+    const complete = Boolean(data.brief && data.stage !== 'interview' && !questions.length);
+    $('#agentConfirmation').hidden = !complete || Boolean(data.confirmed_hash) || Boolean(data.batch_id);
+    $('#agentDraft').hidden = !complete;
+    $('#agentMode').value = data.mode || 'manual';
     if (data.draft && !dirty) {
       const d = data.draft;
       $('#agentTitle').value = d.title; $('#agentMedia').value = d.media_type;
@@ -82,6 +129,7 @@
     $('#agentReviewSummary').textContent = `已通过 ${records.filter(r=>r.status==='passed').length} 条 · 待审 ${records.filter(r=>r.status==='pending').length} 条 · 未通过 ${failed.length} 条。修改提示词后需保存并重新审校。`;
     $('#agentReviewIssues').innerHTML = failed.map(r=>`<div class="agent-review-issue">第${r.id}条：${escapeHtml(r.issues.join('；'))}</div>`).join('');
     controls();
+    $$('#agentHistoryList button').forEach(button => button.setAttribute('aria-current',String(button.dataset.sessionId === data.id)));
     $('#agentTask').hidden = !data.batch_id;
     if (data.batch_id) updateTask().catch(report);
   }
@@ -127,6 +175,7 @@
     }
     if (!session) session = await request('/api/agent/sessions','POST');
     localStorage.setItem('lgypainter_agent_session',session.id); render(session);
+    await history();
     $(config.configured ? '#agentInput' : '#agentKey').focus(); if (!timer) timer = setInterval(poll,1800);
   }
   function close() {
@@ -143,6 +192,9 @@
     return promise;
   }
   document.addEventListener('DOMContentLoaded',()=>{
+    $('#agentHistory').addEventListener('toggle', () => { if ($('#agentHistory').open) action(() => history()); });
+    $('#agentHistoryMore').onclick = () => action(() => history(false));
+    $('#agentAnswer').onclick = () => $('#agentInput').focus();
     $('#agentToggle').onclick=()=>panel().hidden?action(open):close(); $('#agentClose').onclick=close;
     panel().addEventListener('keydown',e=>{if(e.key==='Escape'&&!acting)close();});
     $('#agentDraft').addEventListener('input',()=>{dirty=true; controls();});
