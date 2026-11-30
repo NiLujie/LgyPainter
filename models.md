@@ -1,26 +1,39 @@
 # LgyPainter 模型目录
 
-本目录仅包含当前前端展示且服务端允许调用的模型。价格按灵感鸭价格页的 `100 积分 = ¥1` 换算。
+本目录对应 v5.10.0 前端可展示、后端可提交的模型快照，采集自灵感鸭公开 `/api/pricing` 与统一接口文档（2026-11-30）。实际可调用模型仍取决于 API Key 的授权范围。
 
-## 图片生成模型
+- 图片统一提交：`POST /v1/images/generations`
+- 视频统一提交：`POST /v1/videos`
+- 图片基础字段：`model`、`prompt`、`size`；模型支持时另传 `resolution`。
+- 视频基础字段：`model`、`prompt`、`seconds`、`size`；模型支持时另传 `resolution`、`fps`。
+- 价格原始单位为 🦆。按本版本产品约定 `1 🦆 = ¥1` 仅作前端参考；最终以供应商任务回执 `usage` 为准。
 
-| 模型 ID | 定价 | 当前可选尺寸 | 请求限制 |
-|---|---:|---|---|
-| `gpt-image-2` | ¥0.028 / 次 | `1024x1024` | 110 RPM · 1.8K RPD |
-| `gpt-image-2-special` | ¥0.04 / 次 | `1024x1024` | 80 RPM · 1.4K RPD |
-| `gpt-image-2.5` | ¥0.028 / 次 | `1024x1024` | 110 RPM · 1.8K RPD |
+完整、机器可读的参数和价格表位于 [`model_catalog.py`](model_catalog.py)。该文件是前端、请求校验与本目录的单一数据源，包含每个模型的原始 ID、端点类型、计费模式、🦆 原始价格、分辨率价格、时长、尺寸和描述。
 
-三者均使用 OpenAI Images API：`prompt` 必填；`quality` 默认 `standard`；`style` 默认 `vivid`；`n` 为 1–10；`response_format` 默认 `url`。
+## 图片模型（23）
 
-## 视频生成模型
+| 模型 ID | 计费（🦆） | 主要参数 |
+|---|---:|---|
+| `gpt-image-2.5-sunburst` / `gpt-image-2.5` / `gpt-image-2.5-flare` | 2.8 / 次 | `size` |
+| `gpt-image-2.5-sunburst-special` / `gpt-image-2-special` / `gpt-image-2.5-flare-special` | 4 / 次 | `size`, `resolution` 1K/2K/4K |
+| `nano_banana_2.1` | 12 / 次 | `size`, `resolution` 4K |
+| `gpt-image-2.6` / `gpt-image-2.6-sunburst` / `gpt-image-2.6-flare` | 2.8–4 / 张 | `size`, `resolution` 1K/2K/4K |
+| `Midjourney-N` | 28 / 次 | `size` 1:1/16:9/9:16 |
+| `Midjourney` | 30–38 / 张 | `size` 1:1/16:9/9:16, `resolution` 1K/2K |
+| `gpt-image-2.5-flare-adobe` / `gpt-image-2.6-flare-adobe` / `gpt-image-2.6-sunburst-adobe` / `gpt-image-2.5-sunburst-adobe` | 18 / 次 | `size`, `resolution` 1K/2K/4K |
+| `gpt-image-2-4k` | 12 / 次 | `size`, `resolution` 4K |
+| `nano_banana_2_special` / `nano_banana_pro_special` | 21 / 23 次 | `size`, `resolution` 1K/2K/4K |
+| `nano_banana_pro` / `nano_banana_2` | 18–26 / 张 | `size`, `resolution` 1K/2K/4K |
+| `Seedream5.5` | 13 / 张 | `size` |
+| `gpt-image-2` | 2.8 / 次 | `size`, `resolution` 1K/2K/4K |
 
-| 模型 ID | 前端名称 | 定价 | 时长 | 分辨率 / 参数 | 请求限制 |
-|---|---|---|---|---|---|
-| `gemini_omni_flash` | Gemini Omni Flash | ¥0.10 / 秒 | 10 秒 | `16:9` | 370 RPM · 148K TPM · 7.4K RPD |
-| `KlingO3` | Kling O3 | ¥3.00 / 次 | 3–15 秒 | `16:9`；8–60 fps | 50 RPM · 900 RPD |
-| `MiniMax-H3` | MiniMax H3 | 480p ¥0.16 · 720p / 768p ¥0.25 · 1080p ¥0.32 · 2K ¥0.42 / 秒 | 5–15 秒 | `16:9`；480p / 720p / 768p / 1080p / 2K | 830 RPM · 330K TPM · 17K RPD |
-| `sd-2.0-g` | Seedance 2.0 G | 按 Token 计费；720p 图生视频约 ¥0.78 / 秒 | 1–60 秒 | `16:9`；480p / 720p / 1080p / 4K | 960 RPM · 384K TPM · 19K RPD |
-| `sd-2.0-vip` | Seedance 2.0 VIP | 720p ¥0.52 · 1080p ¥1.20 / 秒 | 5–15 秒 | `16:9`；720p / 1080p | 650 RPM · 260K TPM · 13K RPD |
-| `SD-2.5` | Seedance 2.5 | 480p ¥0.65 · 720p ¥0.95 · 1080p ¥1.88 / 秒 | 10 秒 | `16:9`；480p / 720p / 1080p | 710 RPM · 284K TPM · 14K RPD |
+## 视频模型（32）
 
-视频任务统一使用 `POST /v1/videos` 提交、`GET /v1/videos/{task_id}` 查询、`GET /v1/videos/{task_id}/content` 获取成品。模型价格仅用于前端参考展示，不参与本地计费。
+| 类型 | 模型 ID |
+|---|---|
+| Seedance 系列 | `sd-2.0-mini`, `sd-2.0-vip`, `sd-2.5-30-T`, `SD-2.5-30s`, `sd-2.5-720`, `sd-2.0-g`, `sd-2.0-fz`, `sd-2.5-720-gz`, `sd-2.0-T`, `sd-2.0-fast-g`, `sd-2.0-fast-z`, `sd2.0-720-900`, `sd-2.5-720-s`, `sd-2.0-720`, `sd-2.5-fz`, `sd-2.5-flash-g`, `SD-2.5`, `sd-2.5-g`, `sd-2.0-mini-g`, `sd-2.0-mini-z` |
+| MiniMax | `MiniMax-H3-g`, `MiniMax-H3`, `MiniMax-H3-OpenSource` |
+| Wan | `wan3.0-video-prime`, `wan3.0-video`, `Wan-3.0-Prime`, `Wan-3.0` |
+| 其他 | `gemini_omni_flash`, `Gemini Omni 1.2 Flash`, `grok-imagine-video-1.5-preview`, `muse-video`, `MAGI-2` |
+
+每个视频模型的精确时长、清晰度、每秒/每次/百万 Token 的价格，以及是否允许素材参考，均由 `model_catalog.py` 传递到前端选择器和后端校验器。供应商随时可能调整授权、参数组合和实际扣费，提交失败时请以 API 返回错误为准。

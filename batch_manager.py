@@ -167,7 +167,8 @@ class BatchManager:
                 return
             task_id, results, _message = generate_and_wait(
                 batch["model"], item["prompt"], batch["size"],
-                batch["output_dir"], on_submitted=on_submitted,
+                batch["output_dir"], resolution=legacy_options.get("resolution", ""),
+                on_submitted=on_submitted,
             )
             provider_task_id = provider_task_id or task_id
             paths = self._materialize_results(batch, item, provider_task_id, results)

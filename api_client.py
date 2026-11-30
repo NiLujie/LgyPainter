@@ -2,6 +2,7 @@ import time
 import base64
 import json
 import logging
+from dataclasses import dataclass
 
 import requests
 
@@ -21,6 +22,13 @@ class APIError(Exception):
         self.retry_after = retry_after
 
 
+@dataclass(frozen=True)
+class ImageSubmission:
+    """图片创建回执：部分模型异步返回任务号，部分模型同步返回结果。"""
+    task_id: str | None = None
+    data: list[dict] | None = None
+
+
 def _retry_after_seconds(resp) -> int | None:
     value = resp.headers.get("Retry-After")
     if not value:
@@ -34,8 +42,9 @@ def _retry_after_seconds(resp) -> int | None:
 # ---------------------------------------------------------------------------
 # 提交任务
 # ---------------------------------------------------------------------------
-def submit_task(api_key: str, model: str, prompt: str, size: str) -> str:
-    """提交生成任务，返回 task_id。"""
+def submit_task(api_key: str, model: str, prompt: str, size: str,
+                resolution: str = "") -> ImageSubmission:
+    """提交生成任务，兼容异步任务回执和同步图片结果。"""
     headers = {
         'Authorization': f'Bearer {api_key}',
         'Content-Type': 'application/json'
@@ -47,9 +56,11 @@ def submit_task(api_key: str, model: str, prompt: str, size: str) -> str:
         "response_format": "url",
         "n": 1
     }
+    if resolution:
+        payload["resolution"] = resolution
     try:
         resp = requests.post(
-            f"{LINGGANYA_BASE_URL}/generations?async=true",
+            f"{LINGGANYA_BASE_URL}/generations",
             headers=headers, json=payload, timeout=30
         )
     except requests.exceptions.RequestException as e:
@@ -68,14 +79,16 @@ def submit_task(api_key: str, model: str, prompt: str, size: str) -> str:
         )
 
     res_json = resp.json()
-    task_id = res_json.get("task_id") or \
-              res_json.get("data", {}).get("task_id") or \
-              res_json.get("id")
-    if not task_id:
-        raise APIError("响应中未获取到 task_id")
-
-    logger.info("任务已提交: task_id=%s model=%s size=%s", task_id, model, size)
-    return task_id
+    nested = res_json.get("data") if isinstance(res_json.get("data"), dict) else {}
+    task_id = res_json.get("task_id") or nested.get("task_id") or res_json.get("id")
+    if task_id:
+        logger.info("任务已提交: task_id=%s model=%s size=%s", task_id, model, size)
+        return ImageSubmission(task_id=str(task_id))
+    direct_data = res_json.get("data")
+    if isinstance(direct_data, list) and direct_data:
+        logger.info("图片同步返回: model=%s size=%s", model, size)
+        return ImageSubmission(data=direct_data)
+    raise APIError("响应中未获取到 task_id 或同步图片结果")
 
 
 # ---------------------------------------------------------------------------
@@ -84,7 +97,7 @@ def submit_task(api_key: str, model: str, prompt: str, size: str) -> str:
 def poll_task(api_key: str, task_id: str) -> dict:
     """轮询任务状态直到完成或失败，返回原始状态 JSON。"""
     headers = {'Authorization': f'Bearer {api_key}'}
-    status_url = f"{LINGGANYA_BASE_URL}/generations/tasks/{task_id}"
+    status_url = f"{LINGGANYA_BASE_URL}/{task_id}"
 
     for attempt in range(POLL_MAX_RETRIES):
         try:
@@ -211,7 +224,7 @@ def _extract_urls_from_data(data) -> list[str]:
 def query_task(api_key: str, task_id: str) -> tuple[list[str] | None, str]:
     """查询任务状态（一次性，不轮询）。"""
     headers = {'Authorization': f'Bearer {api_key}'}
-    status_url = f"{LINGGANYA_BASE_URL}/generations/tasks/{task_id}"
+    status_url = f"{LINGGANYA_BASE_URL}/{task_id}"
 
     try:
         resp = requests.get(status_url, headers=headers, timeout=10)

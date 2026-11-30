@@ -336,7 +336,7 @@ class AgentTests(unittest.TestCase):
         self.assertNotIn("test-private-key", json.dumps(self.agent.config()))
 
     def test_limits_and_retired_models_are_rejected(self):
-        for draft in (image_draft(model="nano_banana_2"), image_draft(target_count=1000, count_per_prompt=2)):
+        for draft in (image_draft(model="retired-image-model"), image_draft(target_count=1000, count_per_prompt=2)):
             with self.assertRaises(ValueError):
                 validate_draft(draft)
 

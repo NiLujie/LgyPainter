@@ -20,18 +20,18 @@ class VideoModelTests(unittest.TestCase):
         self.assertNotIn("extra", payload)
         self.assertNotIn("images", payload)
 
-    def test_seedance_duration_starts_at_five_seconds(self):
-        with self.assertRaisesRegex(ValueError, "5–15"):
+    def test_seedance_duration_uses_current_catalog_range(self):
+        with self.assertRaisesRegex(ValueError, "4–15"):
             build_video_payload(
-                model="sd-2.0-vip", prompt="test", seconds=4,
+                model="sd-2.0-vip", prompt="test", seconds=3,
                 resolution="720p", size="16:9",
             )
 
-    def test_image_dependent_models_are_not_available(self):
+    def test_retired_models_are_not_available(self):
         for model in (
             "veo_3_1_fast_fl_hd",
-            "grok-imagine-video-1.5-preview",
-            "grok-video-1.5-special",
+            "KlingO3",
+            "sora-2",
         ):
             with self.assertRaisesRegex(ValueError, "不支持"):
                 build_video_payload(
@@ -44,27 +44,22 @@ class VideoModelTests(unittest.TestCase):
                 generate_audio=True,
             )
 
-    def test_kling_payload_accepts_fps(self):
+    def test_current_catalog_model_payload(self):
         payload = build_video_payload(
-            model="KlingO3", prompt="test", seconds=12, size="16:9", fps=24,
+            model="muse-video", prompt="test", seconds=12, size="16:9", resolution="720p",
         )
-        self.assertEqual(payload["fps"], 24)
+        self.assertEqual(payload["resolution"], "720p")
         self.assertEqual(payload["seconds"], 12)
-
-    def test_kling_duration_is_limited_to_product_range(self):
-        with self.assertRaisesRegex(ValueError, "3–15"):
-            build_video_payload(
-                model="KlingO3", prompt="test", seconds=2, size="16:9", fps=24)
 
     def test_resolution_priced_model_requires_resolution(self):
         with self.assertRaisesRegex(ValueError, "分辨率"):
             build_video_payload(
                 model="SD-2.5", prompt="test", seconds=10, size="16:9")
 
-    def test_token_priced_seedance_model_uses_selected_resolution(self):
+    def test_token_priced_seedance_model_accepts_documented_base_parameters(self):
         payload = build_video_payload(
-            model="sd-2.0-g", prompt="test", seconds=10, size="16:9", resolution="720p")
-        self.assertEqual(payload["resolution"], "720p")
+            model="sd-2.0-g", prompt="test", seconds=10, size="16:9")
+        self.assertEqual(payload["model"], "sd-2.0-g")
 
 class VideoClientTests(unittest.TestCase):
     def test_submit_reads_task_id(self):

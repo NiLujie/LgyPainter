@@ -40,6 +40,7 @@ from config import (
     IMAGE_MODELS, MAX_IMAGES_PER_BATCH, MAX_VIDEOS_PER_BATCH, MODEL_SIZES, TASK_DB_FILE,
     UPLOAD_DIR, ENABLE_REVEAL_OUTPUT_DIR,
 )
+from model_catalog import CATALOG_UPDATED_AT, PRICE_NOTE
 from image_utils import PROMPT_FILE_EXTS, parse_prompt_file
 from video_models import build_video_payload, public_video_models
 from creative_agent import CreativeAgent
@@ -101,6 +102,7 @@ class BatchCreate(BaseModel):
     title: str = Field(min_length=1, max_length=80)
     model: str
     size: str
+    resolution: str = ""
     prompt: str = Field(default="", max_length=20000)
     prompts: list[str] = Field(default_factory=list, max_length=1000)
     count_per_prompt: int = Field(default=1, ge=1, le=1000)
@@ -113,6 +115,9 @@ class BatchCreate(BaseModel):
             raise ValueError("不支持的模型")
         if self.size not in MODEL_SIZES[self.model]:
             raise ValueError("该模型不支持所选尺寸")
+        model_resolutions = IMAGE_MODELS[self.model].get("resolutions", [])
+        if self.resolution and self.resolution not in model_resolutions:
+            raise ValueError("该图片模型不支持所选分辨率")
         if self.kind == "prompt_batch" and not self.prompts:
             raise ValueError("批量 Prompt 不能为空")
         if self.kind != "prompt_batch" and not self.prompt.strip():
@@ -229,6 +234,12 @@ def get_config():
         "models": MODEL_SIZES,
         "image_models": IMAGE_MODELS,
         "video_models": public_video_models(),
+        "catalog": {
+            "updated_at": CATALOG_UPDATED_AT,
+            "price_note": PRICE_NOTE,
+            "image_model_count": len(IMAGE_MODELS),
+            "video_model_count": len(public_video_models()),
+        },
         "auth_required": bool(APP_ACCESS_TOKEN),
         "features": {
             "video_generation": True, "prompt_file_upload": True,
@@ -373,7 +384,8 @@ def create_batch(payload: BatchCreate):
     # Store 生成最终 ID 后，再使用该 ID 对应的独立目录。
     real_id = store.create_batch(
         payload.kind, task_name, payload.model, payload.size, output_dir, items,
-        request={"count_per_prompt": payload.count_per_prompt},
+        request={"count_per_prompt": payload.count_per_prompt,
+                 "resolution": payload.resolution},
     )
     real_output = _create_output_directory(output_root, task_name, real_id)
     store.set_output_dir(real_id, real_output)
@@ -563,8 +575,10 @@ def resubmit_failed_items(batch_id: str, payload: ResubmitCreate):
 
     if source["media_type"] == "image":
         # 复用既有图片模型与尺寸校验，同时保留失败项中相同 Prompt 的独立次数。
+        image_resolution = str((source.get("request") or {}).get("resolution") or "")
         try:
             BatchCreate(kind="prompt_batch", title=title, model=payload.model, size=payload.size,
+                        resolution=image_resolution,
                         prompts=[item["prompt"] for item in source_items])
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -577,7 +591,7 @@ def resubmit_failed_items(batch_id: str, payload: ResubmitCreate):
         placeholder_dir = str(OUTPUT_ROOT / f"pending_{uuid.uuid4().hex[:8]}")
         real_id = store.create_batch(
             "retry", title, payload.model, payload.size, placeholder_dir, items,
-            request=source_meta,
+            request={**source_meta, "resolution": image_resolution},
         )
         store.set_output_dir(real_id, _create_output_directory(OUTPUT_ROOT, title, real_id))
     else:

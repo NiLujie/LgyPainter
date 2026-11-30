@@ -76,21 +76,18 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(limits["max_videos_per_batch"], 50)
         self.assertNotIn("max_reference_image_bytes", limits)
         models = response.json()["video_models"]
-        self.assertEqual(set(models), {
-            "gemini_omni_flash", "KlingO3", "MiniMax-H3", "sd-2.0-g",
-            "sd-2.0-vip", "SD-2.5",
-        })
-        for retired in ("veo_3_1_fast", "grok-image-video-special", "sd-2.0-mini",
-                        "sd-2.0-special", "sd-2.0-T", "sd-fast-special"):
+        self.assertEqual(len(models), 32)
+        for retired in ("veo_3_1_fast", "grok-image-video-special", "KlingO3",
+                        "sora-2", "sd-fast-special"):
             self.assertNotIn(retired, models)
-        self.assertIn("KlingO3", models)
-        self.assertEqual(models["KlingO3"]["price"], "¥3.00 / 次")
-        self.assertEqual(models["gemini_omni_flash"]["price"], "¥0.10 / 秒")
-        self.assertEqual(models["sd-2.0-vip"]["price"], "720p ¥0.52 · 1080p ¥1.20 / 秒")
+        self.assertIn("grok-imagine-video-1.5-preview", models)
+        self.assertEqual(models["gemini_omni_flash"]["credits"], 10)
+        self.assertEqual(models["sd-2.0-vip"]["resolution_prices"]["720p"], 52)
         image_models = response.json()["image_models"]
-        self.assertEqual(set(image_models), {"gpt-image-2", "gpt-image-2-special", "gpt-image-2.5"})
-        self.assertEqual(image_models["gpt-image-2"]["price"], "¥0.028 / 次")
-        self.assertEqual(image_models["gpt-image-2-special"]["price"], "¥0.04 / 次")
+        self.assertEqual(len(image_models), 23)
+        self.assertIn("Seedream5.5", image_models)
+        self.assertEqual(image_models["gpt-image-2"]["credits"], 2.8)
+        self.assertEqual(image_models["gpt-image-2-special"]["credits"], 4)
 
     def test_reference_fields_are_rejected(self):
         image_response = self.client.post("/api/batches", json={

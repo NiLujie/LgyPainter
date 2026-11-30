@@ -113,7 +113,8 @@ function updateVideoModelFields() {
     ? capability.seconds.join(" / ")
     : `${capability.seconds.min}–${capability.seconds.max}`;
   const price = capability.price ? ` · ${escapeHtml(capability.price)}` : "";
-  $("#videoCapabilityText").innerHTML = `<span>${escapeHtml(capability.label)}</span><p>${secondsText} 秒 · ${escapeHtml(capability.sizes.join(" / "))}${fps.length ? ` · ${fps[0]}–${fps.at(-1)} fps` : ""}${supportsGenerateAudio ? " · 可生成音频" : ""}${price}</p>`;
+  const description = capability.description ? ` · ${escapeHtml(capability.description)}` : "";
+  $("#videoCapabilityText").innerHTML = `<span>${escapeHtml(capability.label)}</span><p>${secondsText} 秒 · ${escapeHtml(capability.sizes.join(" / "))}${fps.length ? ` · ${fps[0]}–${fps.at(-1)} fps` : ""}${supportsGenerateAudio ? " · 可生成音频" : ""}${price}${description}</p>`;
   updateVideoEstimate();
 }
 
@@ -123,8 +124,11 @@ function fillModels(modelSelect, sizeSelect) {
   const update = () => {
     sizeSelect.innerHTML = state.config.models[modelSelect.value].map(size => `<option value="${size}">${size}</option>`).join("");
     const model = imageModels[modelSelect.value];
+    const resolutions = model?.resolutions || [];
+    $("#imageResolutionField").classList.toggle("hidden", !resolutions.length);
+    $("#imageResolution").innerHTML = ["<option value=\"\">默认</option>", ...resolutions.map(value => `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`)].join("");
     $("#imageCapabilityText").innerHTML = model
-      ? `<span>${escapeHtml(model.label)}</span><p>${escapeHtml(model.price || "价格待补充")}</p>`
+      ? `<span>${escapeHtml(model.label)}</span><p>${escapeHtml(model.price || "价格待补充")}${model.description ? ` · ${escapeHtml(model.description)}` : ""}</p>`
       : "";
   };
   modelSelect.addEventListener("change", update);
@@ -547,7 +551,9 @@ async function reuseBatch(batch) {
       switchView("create");
       $("#imageTitle").value = title; $("#batchPrompts").value = prompts;
       $("#quickModel").value = batch.model; $("#quickModel").dispatchEvent(new Event("change"));
-      $("#quickSize").value = batch.size; $("#quickCount").value = count; updateImageEstimate();
+      $("#quickSize").value = batch.size;
+      if (request.resolution) $("#imageResolution").value = request.resolution;
+      $("#quickCount").value = count; updateImageEstimate();
     }
     closeDrawer(); toast("已带入原任务参数，可调整后创建", "success");
   } catch (error) { toast(error.message, "error"); }
@@ -572,6 +578,7 @@ async function submitImage(event) {
       kind:"prompt_batch",
       title:$("#imageTitle").value.trim(), model:$("#quickModel").value,
       size:$("#quickSize").value,
+      resolution:$("#imageResolution").value || "",
       prompt:"", prompts,
       count_per_prompt:Number($("#quickCount").value),
       output_root:$("#imageOutputRoot").value.trim(),
@@ -581,7 +588,7 @@ async function submitImage(event) {
     const model = state.config.image_models[payload.model];
     const confirmed = await confirmCreation({
       media:"图片", title:payload.title, promptCount:prompts.length, total:prompts.length * payload.count_per_prompt,
-      model:model?.label || payload.model, settings:payload.size, price:model?.price,
+      model:model?.label || payload.model, settings:[payload.size, payload.resolution].filter(Boolean).join(" · "), price:model?.price,
     });
     if (!confirmed) return;
     setButtonLoading(button, true, "正在创建任务…");

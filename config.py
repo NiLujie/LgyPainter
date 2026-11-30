@@ -1,6 +1,7 @@
 import os
 import json
 from dotenv import load_dotenv
+from model_catalog import IMAGE_MODELS
 
 load_dotenv()
 
@@ -37,20 +38,7 @@ LINGGANYA_VIDEO_BASE_URL = os.getenv(
     "LINGGANYA_VIDEO_BASE_URL", "https://www.lingganyaapi.com/v1/videos")
 
 # ---- 图片模型能力与价格 ----
-IMAGE_MODELS: dict[str, dict[str, object]] = {
-    "gpt-image-2": {
-        "label": "GPT Image 2", "sizes": ["1024x1024"],
-        "price": "¥0.028 / 次",
-    },
-    "gpt-image-2-special": {
-        "label": "GPT Image 2 Special", "sizes": ["1024x1024"],
-        "price": "¥0.04 / 次",
-    },
-    "gpt-image-2.5": {
-        "label": "GPT Image 2.5", "sizes": ["1024x1024"],
-        "price": "¥0.028 / 次",
-    },
-}
+# 模型目录快照位于 model_catalog.py；这里仅派生用于请求校验的尺寸索引。
 MODEL_SIZES: dict[str, list[str]] = {
     model: list(spec["sizes"]) for model, spec in IMAGE_MODELS.items()
 }

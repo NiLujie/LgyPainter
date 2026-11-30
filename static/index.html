@@ -7,8 +7,8 @@
   <title>LgyPainter · 灵感鸭工作台</title>
   <link rel="icon" type="image/png" href="/assets/logo-goose.png">
   <link rel="apple-touch-icon" href="/assets/logo-goose.png">
-  <link rel="stylesheet" href="/assets/styles.css?v=5.9.1">
-  <link rel="stylesheet" href="/assets/creative-agent.css?v=5.9.1">
+  <link rel="stylesheet" href="/assets/styles.css?v=5.10.0">
+  <link rel="stylesheet" href="/assets/creative-agent.css?v=5.10.0">
 </head>
 <body>
   <div class="ambient ambient-one"></div>
@@ -65,6 +65,7 @@
               <label class="field"><span>模型</span><select id="quickModel"></select></label>
               <div class="model-capability" id="imageCapabilityText"></div>
               <label class="field"><span>画布尺寸</span><select id="quickSize"></select></label>
+              <label class="field hidden" id="imageResolutionField"><span>分辨率</span><select id="imageResolution"></select></label>
               <label class="field"><span>每条 Prompt 生成</span><div class="number-suffix"><input id="quickCount" type="number" min="1" max="1000" value="1"><span>张</span></div></label>
               <div class="capacity-note"><span>⚡</span><p><strong>图片调度</strong><br>自动共享 Key 池可用容量，单批最多 1000 张；页面关闭后任务继续运行。</p></div>
               <button class="primary-button" type="submit"><span>创建图片任务</span><b>→</b></button>
@@ -196,7 +197,7 @@
     </div>
     <form id="agentChatForm" class="agent-composer"><label class="field"><span>你的需求或补充</span><textarea id="agentInput" rows="3" maxlength="8000" placeholder="例如：20张超市购物监控图，取货的手与上半身可见，不描述面部" required></textarea></label><div class="agent-actions"><button id="agentNew" class="text-button" type="button">新对话</button><button id="agentStop" class="secondary-button" type="button" hidden>停止处理</button><button id="agentSend" class="primary-button" type="submit">发送需求</button></div></form>
   </aside>
-  <script src="/assets/app.js?v=5.9.1" defer></script>
-  <script src="/assets/creative-agent.js?v=5.9.1" defer></script>
+  <script src="/assets/app.js?v=5.10.0" defer></script>
+  <script src="/assets/creative-agent.js?v=5.10.0" defer></script>
 </body>
 </html>

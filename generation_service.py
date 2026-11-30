@@ -8,7 +8,7 @@ import threading
 import time
 from collections.abc import Callable
 
-from api_client import APIError, fetch_results, poll_task, query_task, submit_task
+from api_client import APIError, ImageSubmission, fetch_results, poll_task, query_task, submit_task
 from config import (
     KEY_ACQUIRE_TIMEOUT_SECONDS,
     KEY_COOLDOWN_SECONDS,
@@ -69,7 +69,44 @@ def _wait_before_retry(error: Exception, failed_attempt: int) -> float:
     return wait_seconds
 
 
-def _submit_from_pool(model: str, prompt: str, size: str):
+def _normalize_image_submission(submission) -> ImageSubmission:
+    """兼容旧测试/第三方补丁返回纯 task_id 的调用约定。"""
+    if isinstance(submission, ImageSubmission):
+        return submission
+    if isinstance(submission, str) and submission:
+        return ImageSubmission(task_id=submission)
+    raise APIError("图片提交未返回有效任务或结果")
+
+
+def _submission_task_id(submission: ImageSubmission) -> str:
+    return submission.task_id or f"sync_{hashlib.sha256(repr(submission.data).encode()).hexdigest()[:24]}"
+
+
+def _inline_images(submission: ImageSubmission, save_dir: str) -> list[str]:
+    """将同步 OpenAI Images 格式的 URL/Base64 结果化为既有结果列表。"""
+    import base64
+    from image_utils import save_binary_image
+
+    images: list[str] = []
+    for item in submission.data or []:
+        if not isinstance(item, dict):
+            continue
+        url = item.get("url") or item.get("image_url")
+        if isinstance(url, str) and url:
+            images.append(url)
+            continue
+        encoded = item.get("b64_json")
+        if isinstance(encoded, str) and encoded:
+            try:
+                images.append(save_binary_image(base64.b64decode(encoded), save_dir))
+            except (ValueError, OSError) as exc:
+                raise APIError(f"同步图片 Base64 保存失败: {exc}") from exc
+    if not images:
+        raise APIError("同步图片响应中未找到可保存结果")
+    return images
+
+
+def _submit_from_pool(model: str, prompt: str, size: str, resolution: str = ""):
     """从池中选择 Key 并提交；Key 被明确拒绝时尝试池中其他 Key。"""
     if not len(key_pool):
         raise KeyPoolError("服务端未配置 API Key 池")
@@ -79,7 +116,9 @@ def _submit_from_pool(model: str, prompt: str, size: str):
     for attempt in range(max_attempts):
         lease = key_pool.acquire(timeout=KEY_ACQUIRE_TIMEOUT_SECONDS)
         try:
-            task_id = submit_task(lease.secret, model, prompt, size)
+            submission = _normalize_image_submission(
+                submit_task(lease.secret, model, prompt, size, resolution))
+            task_id = _submission_task_id(submission)
         except Exception as exc:
             lease.release(success=False, error=exc)
             last_error = exc
@@ -97,31 +136,33 @@ def _submit_from_pool(model: str, prompt: str, size: str):
             lease.release(success=False, error=exc)
             logger.exception("任务 %s 已提交，但保存 Key 绑定失败", task_id)
             raise
-        return task_id, lease
+        return task_id, lease, submission
 
     raise last_error or KeyPoolError("没有可用的 API Key")
 
 
 def _submit_external(api_key: str, model: str, prompt: str,
-                     size: str) -> tuple[str, None]:
-    task_id = submit_task(api_key, model, prompt, size)
+                     size: str, resolution: str = "") -> tuple[str, None]:
+    submission = _normalize_image_submission(submit_task(api_key, model, prompt, size, resolution))
+    task_id = _submission_task_id(submission)
     task_store.bind(task_id, _external_key_id(api_key))
-    return task_id, None
+    return task_id, None, submission
 
 
-def _submit(model: str, prompt: str, size: str, fallback_api_key: str = ""):
+def _submit(model: str, prompt: str, size: str, fallback_api_key: str = "",
+            resolution: str = ""):
     # 只要池中有 Key，就禁止前端传入的 Key 绕过池。
     if len(key_pool):
-        return _submit_from_pool(model, prompt, size)
+        return _submit_from_pool(model, prompt, size, resolution)
     if fallback_api_key and fallback_api_key.strip():
-        return _submit_external(fallback_api_key.strip(), model, prompt, size)
+        return _submit_external(fallback_api_key.strip(), model, prompt, size, resolution)
     raise KeyPoolError("未配置 API Key：请设置 LINGGANYA_API_KEYS")
 
 
 def submit_managed_task(model: str, prompt: str, size: str,
-                        fallback_api_key: str = "") -> str:
+                        fallback_api_key: str = "", resolution: str = "") -> str:
     """仅提交任务，并持久化任务与 Key 的绑定。"""
-    task_id, lease = _submit(model, prompt, size, fallback_api_key)
+    task_id, lease, _submission = _submit(model, prompt, size, fallback_api_key, resolution)
     if lease:
         lease.release(success=True)
     return task_id
@@ -130,17 +171,22 @@ def submit_managed_task(model: str, prompt: str, size: str,
 def generate_and_wait(model: str, prompt: str, size: str,
                       save_dir: str = "generated_images",
                       fallback_api_key: str = "",
+                      resolution: str = "",
                       on_submitted: Callable[[str, str], None] | None = None,
                       ) -> tuple[str, list[str], str]:
     """提交并等待任务完成；整个任务生命周期固定使用同一个 Key。"""
-    task_id, lease = _submit(model, prompt, size, fallback_api_key)
+    task_id, lease, submission = _submit(model, prompt, size, fallback_api_key, resolution)
     api_key = lease.secret if lease else fallback_api_key.strip()
     key_id = lease.key_id if lease else _external_key_id(api_key)
     try:
         if on_submitted:
             on_submitted(task_id, key_id)
-        poll_task(api_key, task_id)
-        images, message = fetch_results(api_key, task_id, save_dir)
+        if submission.task_id:
+            poll_task(api_key, task_id)
+            images, message = fetch_results(api_key, task_id, save_dir)
+        else:
+            images = _inline_images(submission, save_dir)
+            message = f"成功获取 {len(images)} 张同步图片"
         if not images:
             raise APIError(message)
     except Exception as exc:

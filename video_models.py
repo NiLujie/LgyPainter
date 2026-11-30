@@ -1,53 +1,8 @@
 """视频模型能力表与请求构建器。"""
 from __future__ import annotations
 
-from copy import deepcopy
 from typing import Any
-
-
-def _fixed_model(label: str, family: str, seconds: list[int] | dict[str, int],
-                 sizes: list[str], *, price: str = "价格待补充", fps: list[int] | None = None,
-                 resolutions: list[str] | None = None) -> dict[str, Any]:
-    return {
-        "label": label,
-        "family": family,
-        "seconds": seconds,
-        "sizes": sizes,
-        "resolutions": resolutions or [],
-        "fps": fps or [],
-        "price": price,
-    }
-
-
-VIDEO_MODELS: dict[str, dict[str, Any]] = {
-    "gemini_omni_flash": _fixed_model(
-        "Gemini Omni Flash", "gemini", [10],
-        ["16:9"], price="¥0.10 / 秒"),
-    "KlingO3": _fixed_model(
-        "Kling O3", "kling", {"min": 3, "max": 15}, ["16:9"],
-        price="¥3.00 / 次", fps=list(range(8, 61))),
-    "MiniMax-H3": _fixed_model(
-        "MiniMax H3", "minimax", {"min": 5, "max": 15}, ["16:9"],
-        price="480p ¥0.16 · 720p / 768p ¥0.25 · 1080p ¥0.32 · 2K ¥0.42 / 秒",
-        resolutions=["480p", "720p", "768p", "1080p", "2K"]),
-    "sd-2.0-g": _fixed_model(
-        "Seedance 2.0 G", "seedance", {"min": 1, "max": 60}, ["16:9"],
-        price="按 Token 计费 · 720p 图生视频约 ¥0.78 / 秒",
-        resolutions=["480p", "720p", "1080p", "4K"]),
-    "SD-2.5": _fixed_model(
-        "Seedance 2.5", "seedance", [10], ["16:9"],
-        price="480p ¥0.65 · 720p ¥0.95 · 1080p ¥1.88 / 秒",
-        resolutions=["480p", "720p", "1080p"]),
-    "sd-2.0-vip": _fixed_model(
-        "Seedance 2.0 VIP", "seedance", {"min": 5, "max": 15}, ["16:9"],
-        price="720p ¥0.52 · 1080p ¥1.20 / 秒",
-        resolutions=["720p", "1080p"]),
-}
-
-
-def public_video_models() -> dict[str, dict[str, Any]]:
-    """返回可安全发送给前端的模型能力副本。"""
-    return deepcopy(VIDEO_MODELS)
+from model_catalog import VIDEO_MODELS, public_video_models
 
 
 def build_video_payload(

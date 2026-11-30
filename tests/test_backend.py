@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 
 import generation_service
+import api_client
 from api_client import APIError
 from key_pool import KeyPool, KeyPoolError
 from task_store import TaskStore
@@ -127,6 +128,20 @@ class GenerationServiceTests(unittest.TestCase):
         state = generation_service.key_pool.snapshot()[0]
         self.assertEqual(state["inflight"], 0)
         self.assertEqual(state["failures"], 1)
+
+    def test_synchronous_image_response_skips_polling(self):
+        with patch.object(generation_service, "submit_task", return_value=api_client.ImageSubmission(
+                data=[{"url": "https://example.test/image.png"}])) as submit, \
+             patch.object(generation_service, "poll_task") as poll, \
+             patch.object(generation_service, "fetch_results") as fetch:
+            task_id, images, message = generation_service.generate_and_wait(
+                "model", "prompt", "1024x1024")
+        self.assertTrue(task_id.startswith("sync_"))
+        self.assertEqual(images, ["https://example.test/image.png"])
+        self.assertIn("同步", message)
+        submit.assert_called_once()
+        poll.assert_not_called()
+        fetch.assert_not_called()
 
 
 if __name__ == "__main__":
