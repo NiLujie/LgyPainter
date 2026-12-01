@@ -79,18 +79,36 @@ function switchView(name) {
   if (name === "system") loadStatus();
 }
 
+const PROVIDER_LABELS = {
+  "字节跳动": "字节跳动", "阿里巴巴": "阿里巴巴", OpenAI: "OpenAI", Google: "Google",
+  Meta: "Meta", Midjourney: "Midjourney", MiniMax: "MiniMax", SandAI: "SandAI", xAI: "xAI", other: "其他",
+};
+
+function fillProviderFilter(select, catalog) {
+  const providers = [...new Set(Object.values(catalog).map(item => item.family || "other"))]
+    .sort((left, right) => (PROVIDER_LABELS[left] || left).localeCompare(PROVIDER_LABELS[right] || right, "zh-CN"));
+  select.innerHTML = `<option value="">全部供应商</option>${providers.map(provider => `<option value="${escapeHtml(provider)}">${escapeHtml(PROVIDER_LABELS[provider] || provider)}</option>`).join("")}`;
+}
+
+function modelTooltip(model) {
+  return [model.price || "价格待补充", model.description].filter(Boolean).join("\n");
+}
+
 function fillVideoModels() {
   const select = $("#videoModel");
-  // const groups = {seedance:"Seedance", gemini:"Gemini", kling:"Kling", minimax:"MiniMax"};
-  const groups = {字节跳动:"Seedance", MiniMax:"MiniMax", 阿里巴巴:"Wan", Google:"Gemini", xAI:"Grok", Meta:"Muse", SandAI:"MAGI"};
-  select.innerHTML = Object.entries(groups).map(([family, label]) => {
-    const options = Object.entries(state.config.video_models)
-      .filter(([, capability]) => capability.family === family)
-      .map(([model, capability]) => `<option value="${escapeHtml(model)}">${escapeHtml(capability.label)}</option>`).join("");
-    return options ? `<optgroup label="${label}">${options}</optgroup>` : "";
-  }).join("");
+  const providerSelect = $("#videoProvider");
+  const catalog = state.config.video_models;
+  fillProviderFilter(providerSelect, catalog);
+  const render = () => {
+    const selected = select.value;
+    const entries = Object.entries(catalog).filter(([, capability]) => !providerSelect.value || capability.family === providerSelect.value);
+    select.innerHTML = entries.map(([model, capability]) => `<option value="${escapeHtml(model)}">${escapeHtml(capability.label)}</option>`).join("");
+    if (entries.some(([model]) => model === selected)) select.value = selected;
+    updateVideoModelFields();
+  };
+  providerSelect.addEventListener("change", render);
   select.addEventListener("change", updateVideoModelFields);
-  updateVideoModelFields();
+  render();
 }
 
 function updateVideoModelFields() {
@@ -113,27 +131,36 @@ function updateVideoModelFields() {
   const secondsText = Array.isArray(capability.seconds)
     ? capability.seconds.join(" / ")
     : `${capability.seconds.min}–${capability.seconds.max}`;
-  const price = capability.price ? ` · ${escapeHtml(capability.price)}` : "";
-  const description = capability.description ? ` · ${escapeHtml(capability.description)}` : "";
-  $("#videoCapabilityText").innerHTML = `<span>${escapeHtml(capability.label)}</span><p>${secondsText} 秒 · ${escapeHtml(capability.sizes.join(" / "))}${fps.length ? ` · ${fps[0]}–${fps.at(-1)} fps` : ""}${supportsGenerateAudio ? " · 可生成音频" : ""}${price}${description}</p>`;
+  const info = ` <button class="tooltip-trigger" type="button" aria-label="查看 ${escapeHtml(capability.label)} 的价格与简介" data-tooltip="${escapeHtml(modelTooltip(capability))}">i</button>`;
+  $("#videoCapabilityText").innerHTML = `<span>${escapeHtml(capability.label)}${info}</span><p>${secondsText} 秒 · ${escapeHtml(capability.sizes.join(" / "))}${fps.length ? ` · ${fps[0]}–${fps.at(-1)} fps` : ""}${supportsGenerateAudio ? " · 可生成音频" : ""}</p>`;
   updateVideoEstimate();
 }
 
 function fillModels(modelSelect, sizeSelect) {
   const imageModels = state.config.image_models || {};
-  modelSelect.innerHTML = Object.keys(state.config.models).map(model => `<option value="${escapeHtml(model)}">${escapeHtml(imageModels[model]?.label || model)}</option>`).join("");
+  const providerSelect = $("#imageProvider");
+  fillProviderFilter(providerSelect, imageModels);
   const update = () => {
     sizeSelect.innerHTML = state.config.models[modelSelect.value].map(size => `<option value="${size}">${size}</option>`).join("");
     const model = imageModels[modelSelect.value];
     const resolutions = model?.resolutions || [];
     $("#imageResolutionField").classList.toggle("hidden", !resolutions.length);
     $("#imageResolution").innerHTML = ["<option value=\"\">默认</option>", ...resolutions.map(value => `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`)].join("");
+    const info = model ? ` <button class="tooltip-trigger" type="button" aria-label="查看 ${escapeHtml(model.label)} 的价格与简介" data-tooltip="${escapeHtml(modelTooltip(model))}">i</button>` : "";
     $("#imageCapabilityText").innerHTML = model
-      ? `<span>${escapeHtml(model.label)}</span><p>${escapeHtml(model.price || "价格待补充")}${model.description ? ` · ${escapeHtml(model.description)}` : ""}</p>`
+      ? `<span>${escapeHtml(model.label)}${info}</span><p>${escapeHtml(model.sizes.join(" / "))}${resolutions.length ? ` · ${escapeHtml(resolutions.join(" / "))}` : ""}</p>`
       : "";
   };
+  const render = () => {
+    const selected = modelSelect.value;
+    const entries = Object.entries(state.config.models).filter(([model]) => !providerSelect.value || imageModels[model]?.family === providerSelect.value);
+    modelSelect.innerHTML = entries.map(([model]) => `<option value="${escapeHtml(model)}">${escapeHtml(imageModels[model]?.label || model)}</option>`).join("");
+    if (entries.some(([model]) => model === selected)) modelSelect.value = selected;
+    update();
+  };
+  providerSelect.addEventListener("change", render);
   modelSelect.addEventListener("change", update);
-  update();
+  render();
 }
 
 async function loadConfig() {
