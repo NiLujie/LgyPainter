@@ -28,7 +28,7 @@ def _image(label: str, credits: float, *, sizes: list[str] | None = None,
            resolutions: dict[str, float] | None = None, billing: str = "per_request",
            description: str = "", endpoint_types: list[str] | None = None) -> dict[str, Any]:
     spec = {
-        "label": label, "sizes": sizes or ["1024x1024"],
+        "label": label, "sizes": sizes or ["1920x1080", "1024x1024"],
         "resolutions": list((resolutions or {}).keys()),
         "billing_mode": billing, "endpoint_types": endpoint_types or ["image-generation"],
         "description": description, "catalog_updated_at": CATALOG_UPDATED_AT,
@@ -65,18 +65,37 @@ IMAGE_MODELS: dict[str, dict[str, Any]] = {
     "nano_banana_2": _image("Nano Banana 2", 18, resolutions={"1K": 18, "2K": 26, "4K": 26}, billing="image_resolution", description="适合封面、海报和商品图。", endpoint_types=["image-generation", "openai"]),
 }
 
+_PROVIDER_RULES = [
+    ("Seedance", "字节跳动"),
+    ("MiniMax", "MiniMax"),
+    ("Wan", "阿里巴巴"),
+    ("Gemini", "Google"),
+    ("Grok", "xAI"),
+    ("Muse", "Meta"),
+    ("MAGI", "SandAI"),
+]
 
-def _video(label: str, credits: float, *, seconds: list[int] | tuple[int, int],
+
+def _provider_of(label: str) -> str:
+    for prefix, name in _PROVIDER_RULES:
+        if label.startswith(prefix):
+            return name
+    return "other"
+
+
+def _video(label: str, credits: float, *, seconds: int | list[int] | tuple[int, int],
            resolutions: dict[str, float] | None = None, billing: str = "per_second",
            description: str = "", sizes: list[str] | None = None,
            fps: list[int] | None = None) -> dict[str, Any]:
     seconds_value: list[int] | dict[str, int]
     if isinstance(seconds, tuple):
         seconds_value = {"min": seconds[0], "max": seconds[1]}
+    elif isinstance(seconds, int):
+        seconds_value = [seconds]
     else:
         seconds_value = seconds
     spec = {
-        "label": label, "family": "seedance" if label.startswith("Seedance") else "video",
+        "label": label, "family": _provider_of(label),
         "seconds": seconds_value, "sizes": sizes or ["16:9"],
         "resolutions": list((resolutions or {}).keys()), "fps": fps or [],
         "billing_mode": billing, "endpoint_types": ["openai-video"],
@@ -91,24 +110,24 @@ def _video(label: str, credits: float, *, seconds: list[int] | tuple[int, int],
 # 组合会原样回传错误，避免应用擅自改写请求。
 VIDEO_MODELS: dict[str, dict[str, Any]] = {
     "sd-2.0-mini": _video("Seedance 2.0 Mini", 20, seconds=(5, 15), resolutions={"720p": 20}, description="满血 Seedance 2.0 Mini 720p。"),
-    "gemini_omni_flash": _video("Gemini Omni Flash", 10, seconds=[10], description="高速多模态视频生成。"),
+    "gemini_omni_flash": _video("Gemini Omni Flash", 10, seconds=(10), description="高速多模态视频生成。"),
     "sd-2.0-vip": _video("Seedance 2.0 VIP", 120, seconds=(4, 15), resolutions={"1080p": 120, "720p": 52}, description="支持参考视频与音频，具体限制见供应商文档。"),
-    "sd-2.5-30-T": _video("Seedance 2.5 30T", 450, seconds=[30], billing="per_request", description="按条计费，仅支持 30 图。"),
-    "SD-2.5-30s": _video("Seedance 2.5 30s", 1340, seconds=[30], resolutions={"720p": 1340}, billing="per_request", sizes=["16:9", "9:16"], description="固定 30 秒、720p。"),
+    "sd-2.5-30-T": _video("Seedance 2.5 30T", 450, seconds=(30), billing="per_request", description="按条计费，仅支持 30 图。"),
+    "SD-2.5-30s": _video("Seedance 2.5 30s", 1340, seconds=(30), resolutions={"720p": 1340}, billing="per_request", sizes=["16:9", "9:16"], description="固定 30 秒、720p。"),
     "sd-2.5-720": _video("Seedance 2.5 720", 80, seconds=(5, 30), resolutions={"720p": 80}, description="最多 30 图、10 视频、10 音频参考。"),
     "MiniMax-H3-g": _video("MiniMax H3 G", 25, seconds=(4, 15), resolutions={"1080p": 25, "2k": 30, "480p": 8, "4k": 32, "720p": 18, "768p": 18}, description="最多 9 图、3 视频、3 音频参考。"),
     "sd-2.0-g": _video("Seedance 2.0 G", 5100, seconds=(4, 15), billing="video_token", description="官 Key 直出，最高 4K。"),
     "sd-2.0-fz": _video("Seedance 2.0 FZ", 5100, seconds=(4, 15), billing="video_token", description="Seedance 2.0 官版封装增强。"),
     "sd-2.5-720-gz": _video("Seedance 2.5 720 GZ", 81, seconds=(5, 30), resolutions={"720p": 81}, description="火山官链，支持图、视频和音频参考。"),
-    "grok-imagine-video-1.5-preview": _video("Grok Imagine Video 1.5 Preview", 150, seconds=[10, 15], billing="per_request", description="xAI 图生视频模型。"),
-    "sd-2.0-T": _video("Seedance 2.0 T", 600, seconds=[15], billing="per_request", description="固定 15 秒。"),
+    "grok-imagine-video-1.5-preview": _video("Grok Imagine Video 1.5 Preview", 150, seconds=(10, 15), billing="per_request", description="xAI 图生视频模型。"),
+    "sd-2.0-T": _video("Seedance 2.0 T", 600, seconds=(15), billing="per_request", description="固定 15 秒。"),
     "wan3.0-video-prime": _video("Wan 3.0 Video Prime", 180, seconds=(2, 30), resolutions={"1080p": 180, "480p": 45, "720p": 90}, description="支持图、视频、音频联合参考。"),
     "sd-2.0-fast-g": _video("Seedance 2.0 Fast G", 3700, seconds=(4, 15), billing="video_token", resolutions={"720p": 3700}, description="官方快速生成。"),
     "muse-video": _video("Muse Video", 7, seconds=(4, 60), resolutions={"720p": 7}, description="720p，支持 4–60 秒。"),
     "sd-2.0-fast-z": _video("Seedance 2.0 Fast Z", 37, seconds=(4, 15), resolutions={"480p": 37, "720p": 80}, description="官转稳定渠道。"),
-    "sd2.0-720-900": _video("Seedance 2.0 720 900", 280, seconds=[15], resolutions={"720p": 280}, billing="per_request", sizes=["16:9", "9:16"], description="固定 15 秒 720p。"),
+    "sd2.0-720-900": _video("Seedance 2.0 720 900", 280, seconds=(15), resolutions={"720p": 280}, billing="per_request", sizes=["16:9", "9:16"], description="固定 15 秒 720p。"),
     "sd-2.5-720-s": _video("Seedance 2.5 720 S", 60, seconds=(4, 30), resolutions={"720p": 60}, description="不稳定时可切换 sd-2.5-720。"),
-    "sd-2.0-720": _video("Seedance 2.0 720", 550, seconds=[15], resolutions={"720p": 550}, billing="per_request", description="官渠返官链。"),
+    "sd-2.0-720": _video("Seedance 2.0 720", 550, seconds=(15), resolutions={"720p": 550}, billing="per_request", description="官渠返官链。"),
     "MiniMax-H3": _video("MiniMax H3", 32, seconds=(4, 15), resolutions={"1080p": 32, "2k": 42, "480p": 16, "4k": 44, "720p": 25, "768p": 25}, description="支持 480p–4K 和参考素材。"),
     "MiniMax-H3-OpenSource": _video("MiniMax H3 OpenSource", 5, seconds=(5, 15), resolutions={"480p": 5, "768p": 7.2}, description="开源版，至少 1 张、最多 9 张参考图。"),
     "Gemini Omni 1.2 Flash": _video("Gemini Omni 1.2 Flash", 100, seconds=(5, 15), resolutions={"720p": 100}, billing="per_request", description="最多 6 张参考图。"),

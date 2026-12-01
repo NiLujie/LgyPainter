@@ -81,7 +81,7 @@ function switchView(name) {
 
 function fillVideoModels() {
   const select = $("#videoModel");
-  const groups = {seedance:"Seedance", gemini:"Gemini", kling:"Kling", minimax:"MiniMax"};
+  const groups = {字节跳动:"Seedance", MiniMax:"MiniMax", 阿里巴巴:"Wan", Google:"Gemini", xAI:"Grok", Meta:"Muse", SandAI:"MAGI"};
   select.innerHTML = Object.entries(groups).map(([family, label]) => {
     const options = Object.entries(state.config.video_models)
       .filter(([, capability]) => capability.family === family)
