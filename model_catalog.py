@@ -2,7 +2,7 @@
 
 数据来源：公开 ``/api/pricing`` 与统一接口文档，采集于 2026-11-30。
 这里保留供应商模型 ID；展示名称和能力参数由本应用统一管理。价格的
-``credits`` 原样保留为站点的 🦆 数值，当前产品按 1 🦆 = ¥1 展示。
+``credits`` 原样保留为站点的 🦆 数值，当前产品按 100 🦆 = ¥1 展示。
 """
 from __future__ import annotations
 
@@ -11,15 +11,42 @@ from typing import Any
 
 
 CATALOG_UPDATED_AT = "2026-11-30"
-PRICE_NOTE = "🦆 为中转站积分；本版本按 1 🦆 = ¥1 参考展示，实际扣费以供应商回执为准。"
+PRICE_NOTE = "🦆 为中转站积分；本版本按 100 🦆 = ¥1 参考展示，实际扣费以供应商回执为准。"
+CREDITS_PER_YUAN = 100
+
+_PROVIDER_RULES = [
+    ("GPT Image", "OpenAI"),
+    ("Nano Banana", "Google"),
+    ("Midjourney", "Midjourney"),
+    ("Seedream", "字节跳动"),
+    ("Seedance", "字节跳动"),
+    ("MiniMax", "MiniMax"),
+    ("Wan", "阿里巴巴"),
+    ("Gemini", "Google"),
+    ("Grok", "xAI"),
+    ("Muse", "Meta"),
+    ("MAGI", "SandAI"),
+]
+
+
+def _provider_of(label: str) -> str:
+    for prefix, name in _PROVIDER_RULES:
+        if label.startswith(prefix):
+            return name
+    return "other"
+
+
+def _format_yuan(credits: float) -> str:
+    """积分按 100 🦆 = ¥1 换算，保留实际所需精度而不补无意义的尾零。"""
+    return f"{credits / CREDITS_PER_YUAN:.4f}".rstrip("0").rstrip(".")
 
 
 def _price(credits: float, unit: str, resolution_prices: dict[str, float] | None = None) -> dict[str, Any]:
     if resolution_prices:
-        chunks = [f"{name} 🦆 {value:g}（¥{value:g}）" for name, value in resolution_prices.items()]
+        chunks = [f"{name} 🦆 {value:g}（¥{_format_yuan(value)}）" for name, value in resolution_prices.items()]
         text = " · ".join(chunks) + f" / {unit}"
     else:
-        text = f"🦆 {credits:g}（¥{credits:g}）/ {unit}"
+        text = f"🦆 {credits:g}（¥{_format_yuan(credits)}）/ {unit}"
     return {"credits": credits, "currency": "🦆", "price": text,
             "resolution_prices": resolution_prices or {}}
 
@@ -28,7 +55,8 @@ def _image(label: str, credits: float, *, sizes: list[str] | None = None,
            resolutions: dict[str, float] | None = None, billing: str = "per_request",
            description: str = "", endpoint_types: list[str] | None = None) -> dict[str, Any]:
     spec = {
-        "label": label, "sizes": sizes or ["1920x1080", "1024x1024"],
+        "label": label, "family": _provider_of(label),
+        "sizes": sizes or ["1920x1080", "1024x1024"],
         "resolutions": list((resolutions or {}).keys()),
         "billing_mode": billing, "endpoint_types": endpoint_types or ["image-generation"],
         "description": description, "catalog_updated_at": CATALOG_UPDATED_AT,
@@ -65,24 +93,6 @@ IMAGE_MODELS: dict[str, dict[str, Any]] = {
     "nano_banana_2": _image("Nano Banana 2", 18, resolutions={"1K": 18, "2K": 26, "4K": 26}, billing="image_resolution", description="适合封面、海报和商品图。", endpoint_types=["image-generation", "openai"]),
 }
 
-_PROVIDER_RULES = [
-    ("Seedance", "字节跳动"),
-    ("MiniMax", "MiniMax"),
-    ("Wan", "阿里巴巴"),
-    ("Gemini", "Google"),
-    ("Grok", "xAI"),
-    ("Muse", "Meta"),
-    ("MAGI", "SandAI"),
-]
-
-
-def _provider_of(label: str) -> str:
-    for prefix, name in _PROVIDER_RULES:
-        if label.startswith(prefix):
-            return name
-    return "other"
-
-
 def _video(label: str, credits: float, *, seconds: int | list[int] | tuple[int, int],
            resolutions: dict[str, float] | None = None, billing: str = "per_second",
            description: str = "", sizes: list[str] | None = None,
@@ -95,6 +105,7 @@ def _video(label: str, credits: float, *, seconds: int | list[int] | tuple[int, 
     else:
         seconds_value = seconds
     spec = {
+        # "label": label, "family": "seedance" if label.startswith("Seedance") else "video",
         "label": label, "family": _provider_of(label),
         "seconds": seconds_value, "sizes": sizes or ["16:9"],
         "resolutions": list((resolutions or {}).keys()), "fps": fps or [],
