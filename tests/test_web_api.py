@@ -82,11 +82,15 @@ class WebApiTests(unittest.TestCase):
             self.assertNotIn(retired, models)
         self.assertIn("grok-imagine-video-1.5-preview", models)
         self.assertEqual(models["gemini_omni_flash"]["credits"], 10)
+        self.assertIn("¥0.1", models["gemini_omni_flash"]["price"])
+        self.assertEqual(models["muse-video"]["family"], "Meta")
         self.assertEqual(models["sd-2.0-vip"]["resolution_prices"]["720p"], 52)
         image_models = response.json()["image_models"]
         self.assertEqual(len(image_models), 23)
         self.assertIn("Seedream5.5", image_models)
         self.assertEqual(image_models["gpt-image-2"]["credits"], 2.8)
+        self.assertIn("¥0.028", image_models["gpt-image-2"]["price"])
+        self.assertEqual(image_models["gpt-image-2"]["family"], "OpenAI")
         self.assertEqual(image_models["gpt-image-2-special"]["credits"], 4)
 
     def test_reference_fields_are_rejected(self):
