@@ -81,13 +81,15 @@ def _provider_of(label: str) -> str:
             return name
     return "other"
 
-def _video(label: str, credits: float, *, seconds: list[int] | tuple[int, int],
+def _video(label: str, credits: float, *, seconds: int | list[int] | tuple[int, int],
            resolutions: dict[str, float] | None = None, billing: str = "per_second",
            description: str = "", sizes: list[str] | None = None,
            fps: list[int] | None = None) -> dict[str, Any]:
     seconds_value: list[int] | dict[str, int]
     if isinstance(seconds, tuple):
         seconds_value = {"min": seconds[0], "max": seconds[1]}
+    elif isinstance(seconds, int):
+        seconds_value = [seconds]
     else:
         seconds_value = seconds
     spec = {
