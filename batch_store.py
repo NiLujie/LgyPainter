@@ -67,7 +67,9 @@ class BatchStore:
                         position INTEGER NOT NULL,
                         prompt TEXT NOT NULL,
                         references_json TEXT NOT NULL DEFAULT '[]',
+                        input_assets_json TEXT NOT NULL DEFAULT '[]',
                         options_json TEXT NOT NULL DEFAULT '{}',
+                        job_json TEXT NOT NULL DEFAULT '{}',
                         status TEXT NOT NULL,
                         provider_task_id TEXT,
                         key_id TEXT,
@@ -101,6 +103,12 @@ class BatchStore:
                 if "options_json" not in item_columns:
                     conn.execute(
                         "ALTER TABLE generation_items ADD COLUMN options_json TEXT NOT NULL DEFAULT '{}'")
+                if "input_assets_json" not in item_columns:
+                    conn.execute(
+                        "ALTER TABLE generation_items ADD COLUMN input_assets_json TEXT NOT NULL DEFAULT '[]'")
+                if "job_json" not in item_columns:
+                    conn.execute(
+                        "ALTER TABLE generation_items ADD COLUMN job_json TEXT NOT NULL DEFAULT '{}'")
                 conn.execute("PRAGMA optimize")
             self._initialized = True
 
@@ -109,9 +117,15 @@ class BatchStore:
         if row is None:
             return None
         item = dict(row)
-        for field in ("references_json", "result_paths_json", "request_json", "options_json"):
+        for field in (
+            "references_json", "input_assets_json", "result_paths_json", "request_json",
+            "options_json", "job_json",
+        ):
             if field in item:
                 item[field.removesuffix("_json")] = json.loads(item.pop(field) or "[]")
+        if "id" in item:
+            # Existing item IDs are stable and remain valid job IDs for legacy batches.
+            item["job_id"] = item["id"]
         item["cancel_requested"] = bool(item.get("cancel_requested", 0))
         return item
 
@@ -134,14 +148,17 @@ class BatchStore:
             )
             conn.executemany(
                 """INSERT INTO generation_items(
-                    id, batch_id, position, prompt, references_json, options_json,
+                    id, batch_id, position, prompt, references_json, input_assets_json,
+                    options_json, job_json,
                     status, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)""",
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)""",
                 [
                     (
-                        f"item_{uuid.uuid4().hex[:16]}", batch_id, index,
+                        item.get("job_id") or f"job_{uuid.uuid4().hex}", batch_id, index,
                         item["prompt"], json.dumps(item.get("references", [])),
-                        json.dumps(item.get("options", {})), now, now,
+                        json.dumps(item.get("input_assets", [])),
+                        json.dumps(item.get("options", {})), json.dumps(item.get("job", {})),
+                        now, now,
                     )
                     for index, item in enumerate(items, 1)
                 ],

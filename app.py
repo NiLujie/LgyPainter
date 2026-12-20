@@ -41,6 +41,7 @@ from config import (
     UPLOAD_DIR, ENABLE_REVEAL_OUTPUT_DIR,
 )
 from model_catalog import CATALOG_UPDATED_AT, PRICE_NOTE
+from task_schema import build_generation_job
 from image_utils import PROMPT_FILE_EXTS, parse_prompt_file
 from video_models import build_video_payload, public_video_models
 from creative_agent import CreativeAgent
@@ -169,18 +170,24 @@ class ResubmitCreate(BaseModel):
 
 def _build_items(payload: BatchCreate) -> list[dict]:
     items: list[dict] = []
+    options = {"size": payload.size, "resolution": payload.resolution}
+
+    def item_for(prompt: str) -> dict:
+        job = build_generation_job(
+            media_type="image", model=payload.model, prompt=prompt,
+            parameters=options, output={"count": 1},
+        )
+        return {
+            "job_id": job["job_id"], "job": job, "prompt": prompt,
+            "options": options, "input_assets": [],
+        }
+
     if payload.kind == "prompt_batch":
         prompts = list(dict.fromkeys(prompt.strip() for prompt in payload.prompts if prompt.strip()))
         for prompt in prompts:
-            items.extend(
-                {"prompt": prompt}
-                for _ in range(payload.count_per_prompt)
-            )
+            items.extend(item_for(prompt) for _ in range(payload.count_per_prompt))
     else:
-        items = [
-            {"prompt": payload.prompt.strip()}
-            for _ in range(payload.count_per_prompt)
-        ]
+        items = [item_for(payload.prompt.strip()) for _ in range(payload.count_per_prompt)]
 
     if not items:
         raise HTTPException(status_code=400, detail="没有可生成的任务")
@@ -209,10 +216,17 @@ def _build_video_items(payload: VideoBatchCreate) -> tuple[list[dict], dict]:
         generate_audio=payload.generate_audio, fps=payload.fps,
     )
     options["size"] = validated["size"]
-    items = [
-        {"prompt": prompt, "options": options}
-        for prompt in prompts for _ in range(payload.count_per_prompt)
-    ]
+    items = []
+    for prompt in prompts:
+        for _ in range(payload.count_per_prompt):
+            job = build_generation_job(
+                media_type="video", model=payload.model, prompt=prompt,
+                parameters=options, output={"count": 1},
+            )
+            items.append({
+                "job_id": job["job_id"], "job": job, "prompt": prompt,
+                "options": options, "input_assets": [],
+            })
     if len(items) > MAX_VIDEOS_PER_BATCH:
         raise HTTPException(
             status_code=400,
