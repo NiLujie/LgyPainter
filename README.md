@@ -384,6 +384,9 @@ flowchart LR
 | `APP_ACCESS_TOKEN` | 空 | 可选的页面与 API 访问口令 |
 | `TASK_DB_FILE` | `task_registry.sqlite3` | SQLite 数据库路径 |
 | `UPLOAD_DIR` | `runtime_uploads` | Prompt 文件的临时目录 |
+| `ASSET_ROOT` | `local_assets` | 本地素材库二进制文件目录 |
+| `ASSET_DB_FILE` | `asset_registry.sqlite3` | 本地素材索引数据库 |
+| `MAX_ASSET_UPLOAD_BYTES` | `2147483648` | 单个素材最大上传字节数（默认 2 GB） |
 | `LINGGANYA_BASE_URL` | 灵感鸭图片接口 | 图片 API 地址 |
 | `LINGGANYA_VIDEO_BASE_URL` | 灵感鸭视频接口 | 视频 API 地址 |
 
@@ -417,6 +420,7 @@ LgyPainter/
 ├── generated_images/      # 图片结果，Git 忽略
 ├── generated_videos/      # 视频结果，Git 忽略
 ├── runtime_uploads/       # Prompt 文件临时目录，Git 忽略
+├── local_assets/          # 本地图片/视频素材库，Git 忽略
 └── task_registry.sqlite3  # 任务数据库，Git 忽略
 ```
 
@@ -437,6 +441,10 @@ LgyPainter/
 | `POST` | `/api/batches/{id}/cancel` | 停止未提交项 |
 | `POST` | `/api/batches/{id}/retry` | 重试失败或取消项 |
 | `POST` | `/api/uploads/prompts` | 导入 Prompt 文件 |
+| `POST` | `/api/assets` | 流式导入本地图片或视频素材 |
+| `GET` | `/api/assets` | 分页筛选本地素材库 |
+| `GET` | `/api/assets/{id}` | 查看素材元数据和任务引用 |
+| `DELETE` | `/api/assets/{id}` | 删除未被任务引用的素材 |
 
 启用 `APP_ACCESS_TOKEN` 后，受保护的 API 请求需要携带 `X-Access-Token` 请求头。
 

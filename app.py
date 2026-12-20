@@ -27,7 +27,7 @@ for variable in ("NO_PROXY", "no_proxy"):
     os.environ[variable] = ",".join(values)
 
 import uvicorn
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -38,8 +38,9 @@ from config import (
     APP_ACCESS_TOKEN, APP_HOST, APP_PORT,
     DEFAULT_OUTPUT_DIR, DEFAULT_VIDEO_OUTPUT_DIR, GLOBAL_GENERATION_CONCURRENCY, MAX_ACTIVE_BATCHES,
     IMAGE_MODELS, MAX_IMAGES_PER_BATCH, MAX_VIDEOS_PER_BATCH, MODEL_SIZES, TASK_DB_FILE,
-    UPLOAD_DIR, ENABLE_REVEAL_OUTPUT_DIR,
+    UPLOAD_DIR, ENABLE_REVEAL_OUTPUT_DIR, ASSET_DB_FILE, ASSET_ROOT, MAX_ASSET_UPLOAD_BYTES,
 )
+from asset_store import AssetInUseError, AssetNotFoundError, AssetStore, AssetStoreError
 from model_catalog import CATALOG_UPDATED_AT, PRICE_NOTE
 from task_schema import build_generation_job
 from image_utils import PROMPT_FILE_EXTS, parse_prompt_file
@@ -61,6 +62,12 @@ STATIC_DIR = ROOT / "static"
 OUTPUT_ROOT = ROOT / DEFAULT_OUTPUT_DIR
 VIDEO_OUTPUT_ROOT = ROOT / DEFAULT_VIDEO_OUTPUT_DIR
 UPLOAD_ROOT = ROOT / UPLOAD_DIR
+ASSET_ROOT_PATH = Path(ASSET_ROOT).expanduser()
+if not ASSET_ROOT_PATH.is_absolute():
+    ASSET_ROOT_PATH = ROOT / ASSET_ROOT_PATH
+ASSET_DB_PATH = Path(ASSET_DB_FILE).expanduser()
+if not ASSET_DB_PATH.is_absolute():
+    ASSET_DB_PATH = ROOT / ASSET_DB_PATH
 OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
 VIDEO_OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
 UPLOAD_ROOT.mkdir(parents=True, exist_ok=True)
@@ -68,6 +75,7 @@ UPLOAD_ROOT.mkdir(parents=True, exist_ok=True)
 store = BatchStore(TASK_DB_FILE)
 manager = BatchManager(store)
 agent = CreativeAgent(TASK_DB_FILE, str(UPLOAD_ROOT / "deepseek-settings.json"))
+asset_store = AssetStore(ASSET_ROOT_PATH, ASSET_DB_PATH)
 
 
 @asynccontextmanager
@@ -166,6 +174,17 @@ class ResubmitCreate(BaseModel):
     def validate_title(self):
         _require_task_title(self.title)
         return self
+
+
+class AssetTagsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tags: list[str] = Field(default_factory=list, max_length=30)
+
+
+class AssetLinkCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    job_id: str = Field(min_length=1, max_length=80)
+    batch_id: str = Field(default="", max_length=80)
 
 
 def _build_items(payload: BatchCreate) -> list[dict]:
@@ -298,6 +317,110 @@ async def upload_prompts(file: UploadFile = File(...)):
     return {"prompts": prompts, "count": len(prompts)}
 
 
+@app.post("/api/assets", dependencies=[Depends(require_access)])
+async def import_asset(file: UploadFile = File(...), tags: str = Form(default="")):
+    """Stream an image or video into the local, content-addressed asset library."""
+    _require_local_asset_library()
+    filename = file.filename or ""
+    destination = asset_store.staging_path(filename)
+    written = 0
+    try:
+        with destination.open("wb") as handle:
+            while chunk := await file.read(1024 * 1024):
+                written += len(chunk)
+                if written > MAX_ASSET_UPLOAD_BYTES:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"单个素材不能超过 {MAX_ASSET_UPLOAD_BYTES // (1024 * 1024)} MB",
+                    )
+                handle.write(chunk)
+        asset, deduplicated = asset_store.import_staged_file(
+            destination, filename, _parse_asset_tags(tags))
+    except HTTPException:
+        raise
+    except AssetStoreError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        destination.unlink(missing_ok=True)
+    return {"asset": asset, "deduplicated": deduplicated}
+
+
+@app.get("/api/assets", dependencies=[Depends(require_access)])
+def list_assets(kind: str = "", query: str = "", tag: str = "",
+                created_after: float | None = None, created_before: float | None = None,
+                page: int = 1, page_size: int = 48):
+    _require_local_asset_library()
+    try:
+        return asset_store.list_assets(
+            kind=kind, query=query, tag=tag, created_after=created_after,
+            created_before=created_before, page=page, page_size=page_size)
+    except AssetStoreError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/assets/{asset_id}", dependencies=[Depends(require_access)])
+def get_asset(asset_id: str):
+    _require_local_asset_library()
+    try:
+        asset = asset_store.get_asset(asset_id)
+        asset["links"] = asset_store.list_links(asset_id)
+        return asset
+    except AssetNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/assets/{asset_id}/file", dependencies=[Depends(require_access)])
+def get_asset_file(asset_id: str):
+    _require_local_asset_library()
+    try:
+        path = asset_store.file_path(asset_id)
+    except AssetNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return FileResponse(path)
+
+
+@app.get("/api/assets/{asset_id}/thumbnail", dependencies=[Depends(require_access)])
+def get_asset_thumbnail(asset_id: str):
+    _require_local_asset_library()
+    try:
+        path = asset_store.file_path(asset_id, thumbnail=True)
+    except AssetNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return FileResponse(path, media_type="image/jpeg")
+
+
+@app.put("/api/assets/{asset_id}/tags", dependencies=[Depends(require_access)])
+def update_asset_tags(asset_id: str, payload: AssetTagsUpdate):
+    _require_local_asset_library()
+    try:
+        return asset_store.set_tags(asset_id, payload.tags)
+    except AssetNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/assets/{asset_id}/links", dependencies=[Depends(require_access)])
+def record_asset_link(asset_id: str, payload: AssetLinkCreate):
+    _require_local_asset_library()
+    try:
+        asset_store.link_assets(job_id=payload.job_id, batch_id=payload.batch_id,
+                                asset_ids=[asset_id])
+    except AssetNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"ok": True}
+
+
+@app.delete("/api/assets/{asset_id}", dependencies=[Depends(require_access)])
+def delete_asset(asset_id: str):
+    _require_local_asset_library()
+    try:
+        asset_store.delete_asset(asset_id)
+    except AssetInUseError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except AssetNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"ok": True}
+
+
 def _safe_task_name(task_name: str, batch_id: str) -> str:
     safe_name = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", task_name)
     safe_name = re.sub(r"\s+", " ", safe_name).strip(" ._")[:48]
@@ -353,6 +476,22 @@ def _can_reveal_output_directory() -> bool:
 
 def _can_select_output_directory() -> bool:
     return os.getenv("APP_DEPLOYMENT_MODE", "local") != "cloud" and folder_picker_available()
+
+
+def _local_asset_library_available() -> bool:
+    """A hosted service must not expose its server disk as a user's asset library."""
+    return os.getenv("APP_DEPLOYMENT_MODE", "local") != "cloud"
+
+
+def _require_local_asset_library() -> None:
+    if not _local_asset_library_available():
+        raise HTTPException(status_code=409, detail="云端服务暂不提供本地素材库")
+
+
+def _parse_asset_tags(raw: str) -> list[str]:
+    if not raw.strip():
+        return []
+    return [tag.strip() for tag in raw.replace("\n", ",").split(",") if tag.strip()]
 
 
 @app.post("/api/output-directory/select", dependencies=[Depends(require_access)])

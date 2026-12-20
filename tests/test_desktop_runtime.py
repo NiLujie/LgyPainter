@@ -49,6 +49,8 @@ class DesktopRuntimeTests(unittest.TestCase):
             self.assertEqual(values["APP_PORT"], "19876")
             self.assertEqual(values["LINGGANYA_API_KEYS"], '["key-a"]')
             self.assertEqual(values["TASK_DB_FILE"], str(Path(tmp) / "task_registry.sqlite3"))
+            self.assertEqual(values["ASSET_DB_FILE"], str(Path(tmp) / "asset_registry.sqlite3"))
+            self.assertEqual(values["ASSET_ROOT"], str(Path(tmp) / "assets"))
             self.assertEqual(values["DEFAULT_OUTPUT_DIR"], str(Path(tmp) / "Documents" / "LgyPainter" / "图片"))
             self.assertEqual(values["MAX_ACTIVE_BATCHES"], "5")
             self.assertEqual(values["GLOBAL_GENERATION_CONCURRENCY"], "0")

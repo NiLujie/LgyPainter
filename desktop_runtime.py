@@ -132,6 +132,8 @@ def apply_environment(config: dict[str, Any], data_dir: Path | None = None, port
         "LGP_DESKTOP_VERSION": DESKTOP_VERSION,
         "LINGGANYA_API_KEYS": json.dumps(normalized["api"]["keys"]),
         "TASK_DB_FILE": str(root / "task_registry.sqlite3"),
+        "ASSET_DB_FILE": str(root / "asset_registry.sqlite3"),
+        "ASSET_ROOT": str(root / "assets"),
         "DEFAULT_OUTPUT_DIR": str(desktop_documents_dir() / APP_DIRECTORY_NAME / "图片"),
         "DEFAULT_VIDEO_OUTPUT_DIR": str(desktop_documents_dir() / APP_DIRECTORY_NAME / "视频"),
         "UPLOAD_DIR": str(root / "runtime_uploads"),

@@ -1,14 +1,17 @@
 import os
 import tempfile
 import unittest
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from PIL import Image
 
 import app as web_app
 from app import BatchCreate, _build_items
+from asset_store import AssetStore
 from batch_store import BatchStore
 from version import APP_VERSION
 
@@ -49,14 +52,18 @@ class WebApiTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.store = BatchStore(os.path.join(self.tmp.name, "web.sqlite3"))
         self.store.initialize()
+        self.asset_store = AssetStore(Path(self.tmp.name) / "assets", Path(self.tmp.name) / "assets.sqlite3")
         self.store_patch = patch.object(web_app, "store", self.store)
         self.manager_patch = patch.object(web_app, "manager")
+        self.asset_store_patch = patch.object(web_app, "asset_store", self.asset_store)
         self.store_patch.start()
         self.mock_manager = self.manager_patch.start()
+        self.asset_store_patch.start()
         self.client = TestClient(web_app.app)
 
     def tearDown(self):
         self.client.close()
+        self.asset_store_patch.stop()
         self.manager_patch.stop()
         self.store_patch.stop()
         self.tmp.cleanup()
@@ -106,6 +113,30 @@ class WebApiTests(unittest.TestCase):
         for spec in image_models.values():
             self.assertEqual(spec["input_capabilities"]["schema_version"], "1.0")
             self.assertEqual(spec["input_capabilities"]["images"]["status"], "declared")
+
+    def test_local_asset_api_imports_deduplicates_links_and_blocks_delete_when_used(self):
+        image = BytesIO()
+        Image.new("RGB", (32, 24), "green").save(image, "PNG")
+        body = image.getvalue()
+        first = self.client.post("/api/assets", files={
+            "file": ("product.png", body, "image/png"),
+        }, data={"tags": "商品,春季"})
+        self.assertEqual(first.status_code, 200)
+        asset = first.json()["asset"]
+        self.assertEqual(asset["kind"], "image")
+        self.assertEqual(asset["tags"], ["商品", "春季"])
+        self.assertFalse(first.json()["deduplicated"])
+        self.assertEqual(self.client.get(f"/api/assets/{asset['id']}/thumbnail").status_code, 200)
+
+        duplicate = self.client.post("/api/assets", files={
+            "file": ("duplicate.png", body, "image/png"),
+        }, data={"tags": "复用"})
+        self.assertTrue(duplicate.json()["deduplicated"])
+        self.assertEqual(duplicate.json()["asset"]["id"], asset["id"])
+        self.assertEqual(self.client.post(f"/api/assets/{asset['id']}/links", json={
+            "job_id": "job_asset_test", "batch_id": "batch_asset_test",
+        }).status_code, 200)
+        self.assertEqual(self.client.delete(f"/api/assets/{asset['id']}").status_code, 409)
 
     def test_reference_fields_are_rejected(self):
         image_response = self.client.post("/api/batches", json={

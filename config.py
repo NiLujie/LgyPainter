@@ -48,6 +48,12 @@ DEFAULT_OUTPUT_DIR = os.getenv("DEFAULT_OUTPUT_DIR", "generated_images")
 DEFAULT_VIDEO_OUTPUT_DIR = os.getenv("DEFAULT_VIDEO_OUTPUT_DIR", "generated_videos")
 TASK_DB_FILE = os.getenv("TASK_DB_FILE", "task_registry.sqlite3")
 UPLOAD_DIR = os.getenv("UPLOAD_DIR", "runtime_uploads")
+ASSET_ROOT = os.getenv("ASSET_ROOT", "local_assets")
+ASSET_DB_FILE = os.getenv("ASSET_DB_FILE", "asset_registry.sqlite3")
+MAX_ASSET_UPLOAD_BYTES = max(
+    1 * 1024 * 1024,
+    int(os.getenv("MAX_ASSET_UPLOAD_BYTES", str(2 * 1024 * 1024 * 1024))),
+)
 
 # ---- 轮询设置 ----
 POLL_MAX_RETRIES = 120
