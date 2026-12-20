@@ -8,8 +8,8 @@
   <link rel="icon" type="image/png" href="/assets/logo-goose.png">
   <link rel="apple-touch-icon" href="/assets/logo-goose.png">
   <meta name="color-scheme" content="light dark">
-  <link rel="stylesheet" href="/assets/styles.css?v=5.10.1">
-  <link rel="stylesheet" href="/assets/creative-agent.css?v=5.10.1">
+  <link rel="stylesheet" href="/assets/styles.css?v=5.11.0">
+  <link rel="stylesheet" href="/assets/creative-agent.css?v=5.11.0">
 </head>
 <body>
   <div class="ambient ambient-one"></div>
@@ -23,6 +23,7 @@
       <nav class="nav-list" aria-label="主导航">
         <button class="nav-item active" data-view="create"><span class="nav-icon" aria-hidden="true">📷</span>图片创作</button>
         <button class="nav-item" data-view="video"><span class="nav-icon" aria-hidden="true">🎬</span>视频创作</button>
+        <button class="nav-item" data-view="assets"><span class="nav-icon" aria-hidden="true">▦</span>素材库</button>
         <button class="nav-item" data-view="tasks"><span class="nav-icon" aria-hidden="true">📋</span>任务中心</button>
         <button class="nav-item" data-view="statistics"><span class="nav-icon" aria-hidden="true">📊</span>使用统计</button>
         <button class="nav-item" data-view="system"><span class="nav-icon" aria-hidden="true">💻</span>系统状态</button>
@@ -73,6 +74,24 @@
             </div>
           </div>
         </form>
+      </section>
+
+      <section class="view" id="view-assets">
+        <div class="utility-bar">
+          <div class="utility-copy"><strong>本地素材库</strong><span>图片与视频只保存在当前设备；按需在后续任务中引用</span></div>
+          <button class="secondary-button" id="assetsRefresh" type="button">↻ 刷新素材</button>
+        </div>
+        <section class="panel asset-upload-panel">
+          <div><span class="step">IMPORT</span><h3>导入参考素材</h3><p>支持 PNG、JPG、WebP、MP4、MOV、WebM、M4V；按文件内容去重，不会以 Base64 写入任务数据。</p></div>
+          <label class="primary-button asset-upload-button"><input id="assetUpload" type="file" accept=".png,.jpg,.jpeg,.webp,.mp4,.mov,.webm,.m4v" multiple hidden><span>选择文件导入</span><b>↑</b></label>
+        </section>
+        <div class="asset-toolbar">
+          <div class="filter-row" id="assetKindFilters"><button class="filter active" data-kind="">全部</button><button class="filter" data-kind="image">图片</button><button class="filter" data-kind="video">视频</button></div>
+          <label class="asset-search"><span class="sr-only">搜索素材</span><input id="assetSearch" type="search" placeholder="按文件名或素材 ID 搜索"></label>
+        </div>
+        <div class="asset-summary" id="assetSummary"></div>
+        <div class="asset-grid" id="assetGrid"></div>
+        <div class="pagination" id="assetPagination"></div>
       </section>
 
       <section class="view" id="view-video">
@@ -198,7 +217,7 @@
     </div>
     <form id="agentChatForm" class="agent-composer"><label class="field"><span>你的需求或补充</span><textarea id="agentInput" rows="3" maxlength="8000" placeholder="例如：20张超市购物监控图，取货的手与上半身可见，不描述面部" required></textarea></label><div class="agent-actions"><button id="agentNew" class="text-button" type="button">新对话</button><button id="agentStop" class="secondary-button" type="button" hidden>停止处理</button><button id="agentSend" class="primary-button" type="submit">发送需求</button></div></form>
   </aside>
-  <script src="/assets/app.js?v=5.10.1" defer></script>
-  <script src="/assets/creative-agent.js?v=5.10.1" defer></script>
+  <script src="/assets/app.js?v=5.11.0" defer></script>
+  <script src="/assets/creative-agent.js?v=5.11.0" defer></script>
 </body>
 </html>

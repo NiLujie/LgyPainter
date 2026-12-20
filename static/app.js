@@ -13,6 +13,12 @@ const state = {
   poller: null,
   previewItems: [],
   previewIndex: 0,
+  assets: [],
+  assetFilter: "",
+  assetQuery: "",
+  assetPage: 1,
+  assetPagination: null,
+  assetPreviewUrl: null,
 };
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -71,12 +77,120 @@ function switchView(name) {
   if (name === "batch") name = "create";
   $$(".view").forEach(view => view.classList.toggle("active", view.id === `view-${name}`));
   $$(".nav-item").forEach(item => item.classList.toggle("active", item.dataset.view === name));
-  $("#pageTitle").textContent = ({create:"图片创作", video:"视频创作", tasks:"任务中心", statistics:"使用统计", system:"系统状态"})[name];
+  $("#pageTitle").textContent = ({create:"图片创作", video:"视频创作", assets:"素材库", tasks:"任务中心", statistics:"使用统计", system:"系统状态"})[name] || "图片创作";
   location.hash = name;
   $(".sidebar").classList.remove("open");
   if (name === "tasks") loadBatches();
+  if (name === "assets") loadAssets();
   if (name === "statistics") loadStatistics();
   if (name === "system") loadStatus();
+}
+
+function assetFileLabel(asset) {
+  const size = Number(asset.size_bytes || 0);
+  const readable = size >= 1024 * 1024 * 1024 ? `${(size / 1024 / 1024 / 1024).toFixed(2)} GB`
+    : size >= 1024 * 1024 ? `${(size / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(size / 1024))} KB`;
+  const dimension = asset.width && asset.height ? `${asset.width} × ${asset.height}` : "";
+  const duration = asset.duration_seconds ? `${Number(asset.duration_seconds).toFixed(1)} 秒` : "";
+  return [asset.kind === "video" ? "视频" : "图片", dimension, duration, readable].filter(Boolean).join(" · ");
+}
+
+async function assetBlobUrl(assetId, suffix) {
+  const headers = state.token ? {"X-Access-Token": state.token} : {};
+  const response = await fetch(`/api/assets/${encodeURIComponent(assetId)}/${suffix}`, {headers});
+  if (!response.ok) {
+    let detail = "加载素材失败";
+    try { detail = (await response.json()).detail || detail; } catch { /* ignored */ }
+    throw new Error(detail);
+  }
+  return URL.createObjectURL(await response.blob());
+}
+
+async function loadAssets() {
+  try {
+    const params = new URLSearchParams({page: String(state.assetPage), page_size: "48"});
+    if (state.assetFilter) params.set("kind", state.assetFilter);
+    if (state.assetQuery) params.set("query", state.assetQuery);
+    const result = await api(`/api/assets?${params}`);
+    state.assets = result.items || [];
+    state.assetPagination = result.pagination;
+    renderAssets();
+  } catch (error) {
+    if (error.message !== "需要访问口令") toast(error.message, "error");
+  }
+}
+
+function renderAssets() {
+  const root = $("#assetGrid");
+  const pagination = state.assetPagination;
+  $("#assetSummary").textContent = pagination?.total ? `共 ${pagination.total} 个本地素材` : "";
+  if (!state.assets.length) {
+    root.innerHTML = `<div class="panel empty-state asset-empty"><span>▦</span><p>还没有素材</p><small>导入图片或视频后，可在这里检索和管理。</small></div>`;
+    renderPagination($("#assetPagination"), null, () => {});
+    return;
+  }
+  root.innerHTML = state.assets.map(asset => `<article class="asset-card">
+    <button class="asset-thumb" type="button" data-asset-preview="${escapeHtml(asset.id)}" aria-label="预览 ${escapeHtml(asset.filename)}">
+      <img data-asset-thumbnail="${escapeHtml(asset.id)}" alt="${escapeHtml(asset.filename)}">
+      <span>${asset.kind === "video" ? "▶ 视频" : "图片"}</span>
+    </button>
+    <div class="asset-info"><strong title="${escapeHtml(asset.filename)}">${escapeHtml(asset.filename)}</strong><small>${escapeHtml(assetFileLabel(asset))}</small>
+      ${asset.tags?.length ? `<div class="asset-tags">${asset.tags.map(tag => `<i>${escapeHtml(tag)}</i>`).join("")}</div>` : ""}
+      <div class="asset-actions"><button class="text-button" type="button" data-asset-tags="${escapeHtml(asset.id)}">标签</button><button class="text-button danger-text" type="button" data-asset-delete="${escapeHtml(asset.id)}">删除</button></div>
+    </div></article>`).join("");
+  root.querySelectorAll("[data-asset-thumbnail]").forEach(async image => {
+    try { image.src = await assetBlobUrl(image.dataset.assetThumbnail, "thumbnail"); }
+    catch { image.closest(".asset-thumb").classList.add("asset-thumb-missing"); }
+  });
+  root.querySelectorAll("[data-asset-preview]").forEach(button => button.addEventListener("click", () => openAssetPreview(button.dataset.assetPreview)));
+  root.querySelectorAll("[data-asset-tags]").forEach(button => button.addEventListener("click", () => editAssetTags(button.dataset.assetTags)));
+  root.querySelectorAll("[data-asset-delete]").forEach(button => button.addEventListener("click", () => deleteAsset(button.dataset.assetDelete)));
+  renderPagination($("#assetPagination"), pagination, page => { state.assetPage = page; loadAssets(); });
+}
+
+async function openAssetPreview(assetId) {
+  const asset = state.assets.find(item => item.id === assetId);
+  if (!asset) return;
+  try {
+    if (state.assetPreviewUrl) URL.revokeObjectURL(state.assetPreviewUrl);
+    state.assetPreviewUrl = await assetBlobUrl(assetId, "file");
+    $("#previewContent").innerHTML = asset.kind === "video"
+      ? `<video controls autoplay preload="metadata" src="${state.assetPreviewUrl}"></video><p class="preview-caption">${escapeHtml(asset.filename)}</p>`
+      : `<img src="${state.assetPreviewUrl}" alt="${escapeHtml(asset.filename)}"><p class="preview-caption">${escapeHtml(asset.filename)}</p>`;
+    $("#previewPrev").disabled = true; $("#previewNext").disabled = true;
+    $("#previewModal").classList.add("open"); $("#previewModal").setAttribute("aria-hidden", "false");
+  } catch (error) { toast(error.message, "error"); }
+}
+
+async function editAssetTags(assetId) {
+  const asset = state.assets.find(item => item.id === assetId);
+  if (!asset) return;
+  const value = window.prompt("用逗号分隔标签", (asset.tags || []).join(", "));
+  if (value === null) return;
+  try {
+    await api(`/api/assets/${encodeURIComponent(assetId)}/tags`, {method:"PUT", body:JSON.stringify({tags:value.split(",").map(item => item.trim()).filter(Boolean)})});
+    toast("素材标签已更新", "success"); await loadAssets();
+  } catch (error) { toast(error.message, "error"); }
+}
+
+async function deleteAsset(assetId) {
+  const asset = state.assets.find(item => item.id === assetId);
+  if (!asset || !window.confirm(`删除“${asset.filename}”？此操作无法恢复。`)) return;
+  try { await api(`/api/assets/${encodeURIComponent(assetId)}`, {method:"DELETE"}); toast("素材已删除", "success"); await loadAssets(); }
+  catch (error) { toast(error.message, "error"); }
+}
+
+async function uploadAssets(files) {
+  const items = [...files];
+  if (!items.length) return;
+  let succeeded = 0;
+  for (const file of items) {
+    const body = new FormData(); body.append("file", file);
+    try { await api("/api/assets", {method:"POST", body}); succeeded += 1; }
+    catch (error) { toast(`${file.name}：${error.message}`, "error"); }
+  }
+  if (succeeded) toast(`已导入 ${succeeded} 个素材`, "success");
+  state.assetPage = 1; await loadAssets();
 }
 
 const PROVIDER_LABELS = {
@@ -538,7 +652,7 @@ function movePreview(offset) {
   state.previewIndex = next; renderPreview();
 }
 
-function closePreview() { $("#previewModal").classList.remove("open"); $("#previewModal").setAttribute("aria-hidden", "true"); $("#previewContent").innerHTML = ""; state.previewItems = []; }
+function closePreview() { $("#previewModal").classList.remove("open"); $("#previewModal").setAttribute("aria-hidden", "true"); $("#previewContent").innerHTML = ""; state.previewItems = []; if (state.assetPreviewUrl) { URL.revokeObjectURL(state.assetPreviewUrl); state.assetPreviewUrl = null; } }
 
 async function copyText(text, successMessage = "已复制") {
   try {
@@ -693,6 +807,11 @@ function bindEvents() {
   $("#mobileMenu").addEventListener("click", () => $(".sidebar").classList.toggle("open"));
   $("#refreshButton").addEventListener("click", event => refreshWithFeedback(event.currentTarget, [loadStatus(), loadBatches()], "任务与系统状态已刷新"));
   $("#tasksRefresh").addEventListener("click", event => refreshWithFeedback(event.currentTarget, [loadBatches()], "任务列表已刷新")); $("#systemRefresh").addEventListener("click", event => refreshWithFeedback(event.currentTarget, [loadStatus()], "系统状态已刷新"));
+  $("#assetsRefresh").addEventListener("click", event => refreshWithFeedback(event.currentTarget, [loadAssets()], "素材库已刷新"));
+  $("#assetUpload").addEventListener("change", async event => { await uploadAssets(event.target.files); event.target.value = ""; });
+  $("#assetKindFilters").addEventListener("click", event => { const button = event.target.closest(".filter"); if (!button) return; $$(".filter", $("#assetKindFilters")).forEach(item => item.classList.toggle("active", item === button)); state.assetFilter = button.dataset.kind; state.assetPage = 1; loadAssets(); });
+  let assetSearchTimer;
+  $("#assetSearch").addEventListener("input", event => { clearTimeout(assetSearchTimer); assetSearchTimer = setTimeout(() => { state.assetQuery = event.target.value.trim(); state.assetPage = 1; loadAssets(); }, 260); });
   $("#includeArchived").addEventListener("change", event => { state.includeArchived = event.target.checked; state.taskPage = 1; loadBatches(); });
   $("#taskPageSize").addEventListener("change", event => { state.taskPageSize = Number(event.target.value); state.taskPage = 1; loadBatches(); });
   $("#statsRange").addEventListener("click", event => { const button = event.target.closest("button[data-days]"); if (!button) return; $$("button", $("#statsRange")).forEach(item => item.classList.toggle("active", item === button)); state.statsDays = Number(button.dataset.days); loadStatistics(); });
