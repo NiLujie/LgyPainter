@@ -14,6 +14,36 @@ CATALOG_UPDATED_AT = "2026-11-30"
 PRICE_NOTE = "🦆 为中转站积分；本版本按 100 🦆 = ¥1 参考展示，实际扣费以供应商回执为准。"
 CREDITS_PER_YUAN = 100
 
+# 参考素材能力是后续本地素材库、JSONL 流水线与云端存储适配的统一契约。
+# ``declared`` 表示模型目录或供应商描述声称支持；只有完成真实接口冒烟测试后
+# 才会改成 ``verified``。这样前端和任务校验不会把推断信息误作已验证事实。
+INPUT_CAPABILITY_STATUS = {
+    "declared": "供应商目录或说明已声明，尚待真实接口验证",
+    "verified": "已通过真实接口冒烟验证",
+    "unsupported": "供应商明确不支持",
+    "unknown": "尚未获得足够参数资料",
+}
+
+
+def _input_capabilities(*, image: str = "unknown", video: str = "unsupported",
+                        audio: str = "unsupported", max_images: int | None = None,
+                        max_videos: int | None = None, max_audios: int | None = None,
+                        notes: str = "") -> dict[str, Any]:
+    """返回稳定的参考素材能力 Schema。
+
+    ``max_*`` 为 ``None`` 时表示模型可能支持该类素材，但上限仍待确认；它绝不
+    表示无限制。传输方式在获得统一接口文档或真实调用记录前保持 ``unknown``。
+    """
+    return {
+        "schema_version": "1.0",
+        "verification_status": "declared" if "declared" in {image, video, audio} else "unknown",
+        "transport": {"status": "unknown", "accepted": []},
+        "images": {"status": image, "max_items": max_images, "formats": []},
+        "videos": {"status": video, "max_items": max_videos, "formats": []},
+        "audios": {"status": audio, "max_items": max_audios, "formats": []},
+        "notes": notes,
+    }
+
 _PROVIDER_RULES = [
     ("GPT Image", "OpenAI"),
     ("Nano Banana", "Google"),
@@ -53,13 +83,19 @@ def _price(credits: float, unit: str, resolution_prices: dict[str, float] | None
 
 def _image(label: str, credits: float, *, sizes: list[str] | None = None,
            resolutions: dict[str, float] | None = None, billing: str = "per_request",
-           description: str = "", endpoint_types: list[str] | None = None) -> dict[str, Any]:
+           description: str = "", endpoint_types: list[str] | None = None,
+           input_capabilities: dict[str, Any] | None = None) -> dict[str, Any]:
     spec = {
         "label": label, "family": _provider_of(label),
         "sizes": sizes or ["1920x1080", "1024x1024"],
         "resolutions": list((resolutions or {}).keys()),
         "billing_mode": billing, "endpoint_types": endpoint_types or ["image-generation"],
         "description": description, "catalog_updated_at": CATALOG_UPDATED_AT,
+        # 图片模型在产品规划中按“支持参考图/编辑”列为待验证能力；具体数量、
+        # 文件格式和传输方式必须以后续接口验证结果为准。
+        "input_capabilities": input_capabilities or _input_capabilities(
+            image="declared", notes="图片参考与编辑能力待接口验证。"
+        ),
     }
     spec.update(_price(credits, "张" if billing != "per_request" else "次", resolutions))
     return spec
@@ -96,7 +132,8 @@ IMAGE_MODELS: dict[str, dict[str, Any]] = {
 def _video(label: str, credits: float, *, seconds: int | list[int] | tuple[int, int],
            resolutions: dict[str, float] | None = None, billing: str = "per_second",
            description: str = "", sizes: list[str] | None = None,
-           fps: list[int] | None = None) -> dict[str, Any]:
+           fps: list[int] | None = None,
+           input_capabilities: dict[str, Any] | None = None) -> dict[str, Any]:
     seconds_value: list[int] | dict[str, int]
     if isinstance(seconds, tuple):
         seconds_value = {"min": seconds[0], "max": seconds[1]}
@@ -111,6 +148,11 @@ def _video(label: str, credits: float, *, seconds: int | list[int] | tuple[int, 
         "resolutions": list((resolutions or {}).keys()), "fps": fps or [],
         "billing_mode": billing, "endpoint_types": ["openai-video"],
         "description": description, "catalog_updated_at": CATALOG_UPDATED_AT,
+        # 视频模型按供应商目录统一声明支持参考图/视频；未给出精确限制时保留
+        # 空上限，避免前端误把未知能力解释为无限制。
+        "input_capabilities": input_capabilities or _input_capabilities(
+            image="declared", video="declared", notes="参考素材参数待接口验证。"
+        ),
     }
     unit = "秒" if billing == "per_second" else ("百万 Token" if billing == "video_token" else "次")
     spec.update(_price(credits, unit, resolutions))
@@ -125,8 +167,8 @@ VIDEO_MODELS: dict[str, dict[str, Any]] = {
     "sd-2.0-vip": _video("Seedance 2.0 VIP", 120, seconds=(4, 15), resolutions={"1080p": 120, "720p": 52}, description="支持参考视频与音频，具体限制见供应商文档。"),
     "sd-2.5-30-T": _video("Seedance 2.5 30T", 450, seconds=(30), billing="per_request", description="按条计费，仅支持 30 图。"),
     "SD-2.5-30s": _video("Seedance 2.5 30s", 1340, seconds=(30), resolutions={"720p": 1340}, billing="per_request", sizes=["16:9", "9:16"], description="固定 30 秒、720p。"),
-    "sd-2.5-720": _video("Seedance 2.5 720", 80, seconds=(5, 30), resolutions={"720p": 80}, description="最多 30 图、10 视频、10 音频参考。"),
-    "MiniMax-H3-g": _video("MiniMax H3 G", 25, seconds=(4, 15), resolutions={"1080p": 25, "2k": 30, "480p": 8, "4k": 32, "720p": 18, "768p": 18}, description="最多 9 图、3 视频、3 音频参考。"),
+    "sd-2.5-720": _video("Seedance 2.5 720", 80, seconds=(5, 30), resolutions={"720p": 80}, description="最多 30 图、10 视频、10 音频参考。", input_capabilities=_input_capabilities(image="declared", video="declared", audio="declared", max_images=30, max_videos=10, max_audios=10, notes="数量来自供应商目录，传输参数待验证。")),
+    "MiniMax-H3-g": _video("MiniMax H3 G", 25, seconds=(4, 15), resolutions={"1080p": 25, "2k": 30, "480p": 8, "4k": 32, "720p": 18, "768p": 18}, description="最多 9 图、3 视频、3 音频参考。", input_capabilities=_input_capabilities(image="declared", video="declared", audio="declared", max_images=9, max_videos=3, max_audios=3, notes="数量来自供应商目录，传输参数待验证。")),
     "sd-2.0-g": _video("Seedance 2.0 G", 5100, seconds=(4, 15), billing="video_token", description="官 Key 直出，最高 4K。"),
     "sd-2.0-fz": _video("Seedance 2.0 FZ", 5100, seconds=(4, 15), billing="video_token", description="Seedance 2.0 官版封装增强。"),
     "sd-2.5-720-gz": _video("Seedance 2.5 720 GZ", 81, seconds=(5, 30), resolutions={"720p": 81}, description="火山官链，支持图、视频和音频参考。"),
@@ -140,14 +182,14 @@ VIDEO_MODELS: dict[str, dict[str, Any]] = {
     "sd-2.5-720-s": _video("Seedance 2.5 720 S", 60, seconds=(4, 30), resolutions={"720p": 60}, description="不稳定时可切换 sd-2.5-720。"),
     "sd-2.0-720": _video("Seedance 2.0 720", 550, seconds=(15), resolutions={"720p": 550}, billing="per_request", description="官渠返官链。"),
     "MiniMax-H3": _video("MiniMax H3", 32, seconds=(4, 15), resolutions={"1080p": 32, "2k": 42, "480p": 16, "4k": 44, "720p": 25, "768p": 25}, description="支持 480p–4K 和参考素材。"),
-    "MiniMax-H3-OpenSource": _video("MiniMax H3 OpenSource", 5, seconds=(5, 15), resolutions={"480p": 5, "768p": 7.2}, description="开源版，至少 1 张、最多 9 张参考图。"),
-    "Gemini Omni 1.2 Flash": _video("Gemini Omni 1.2 Flash", 100, seconds=(5, 15), resolutions={"720p": 100}, billing="per_request", description="最多 6 张参考图。"),
+    "MiniMax-H3-OpenSource": _video("MiniMax H3 OpenSource", 5, seconds=(5, 15), resolutions={"480p": 5, "768p": 7.2}, description="开源版，至少 1 张、最多 9 张参考图。", input_capabilities=_input_capabilities(image="declared", video="declared", max_images=9, notes="参考图数量来自供应商目录，最少 1 张；其余参数待验证。")),
+    "Gemini Omni 1.2 Flash": _video("Gemini Omni 1.2 Flash", 100, seconds=(5, 15), resolutions={"720p": 100}, billing="per_request", description="最多 6 张参考图。", input_capabilities=_input_capabilities(image="declared", video="declared", max_images=6, notes="参考图数量来自供应商目录；视频参考与传输参数待验证。")),
     "sd-2.5-fz": _video("Seedance 2.5 FZ", 7700, seconds=(4, 30), billing="video_token", description="Seedance 2.5 官版封装增强。"),
     "MAGI-2": _video("MAGI 2", 450, seconds=(4, 40), billing="per_request", resolutions={"1080p": 450}, description="音画同步，支持图、视频、音频参考。"),
     "wan3.0-video": _video("Wan 3.0 Video", 120, seconds=(2, 30), resolutions={"1080p": 120, "480p": 30, "720p": 60}, description="支持参考、编辑、复刻和驱动。"),
     "Wan-3.0-Prime": _video("Wan 3.0 Prime", 65, seconds=(2, 30), resolutions={"1080p": 65, "480p": 31, "720p": 44}, description="官方参考能力与网页/文档素材。"),
     "sd-2.5-flash-g": _video("Seedance 2.5 Flash G", 4600, seconds=(4, 30), billing="video_token", resolutions={"720p": 4600}, description="Seedance 快速模型。"),
-    "SD-2.5": _video("Seedance 2.5", 158, seconds=(4, 30), resolutions={"1080p": 158, "480p": 66, "720p": 89}, description="最多 30 图、10 视频、10 音频参考。"),
+    "SD-2.5": _video("Seedance 2.5", 158, seconds=(4, 30), resolutions={"1080p": 158, "480p": 66, "720p": 89}, description="最多 30 图、10 视频、10 音频参考。", input_capabilities=_input_capabilities(image="declared", video="declared", audio="declared", max_images=30, max_videos=10, max_audios=10, notes="数量来自供应商目录，传输参数待验证。")),
     "Wan-3.0": _video("Wan 3.0", 49, seconds=(2, 30), resolutions={"1080p": 49, "480p": 21, "720p": 32}, description="官方超分标准版。"),
     "sd-2.5-g": _video("Seedance 2.5 G", 7700, seconds=(4, 30), billing="video_token", description="官 Key 直出，最高 1080p。"),
     "sd-2.0-mini-g": _video("Seedance 2.0 Mini G", 2300, seconds=(4, 15), billing="video_token", resolutions={"720p": 2300}, description="官 Key 直出，最低 0.08/s 以供应商实际为准。"),

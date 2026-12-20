@@ -85,6 +85,17 @@ class WebApiTests(unittest.TestCase):
         self.assertIn("¥0.1", models["gemini_omni_flash"]["price"])
         self.assertEqual(models["muse-video"]["family"], "Meta")
         self.assertEqual(models["sd-2.0-vip"]["resolution_prices"]["720p"], 52)
+        for spec in models.values():
+            capabilities = spec["input_capabilities"]
+            self.assertEqual(capabilities["schema_version"], "1.0")
+            self.assertIn(capabilities["verification_status"], {"declared", "verified", "unknown"})
+            self.assertEqual(capabilities["transport"]["status"], "unknown")
+            for media_type in ("images", "videos", "audios"):
+                self.assertIn(capabilities[media_type]["status"], {
+                    "declared", "verified", "unsupported", "unknown",
+                })
+        self.assertEqual(models["sd-2.5-720"]["input_capabilities"]["images"]["max_items"], 30)
+        self.assertEqual(models["MiniMax-H3-g"]["input_capabilities"]["videos"]["max_items"], 3)
         image_models = response.json()["image_models"]
         self.assertEqual(len(image_models), 23)
         self.assertIn("Seedream5.5", image_models)
@@ -92,6 +103,9 @@ class WebApiTests(unittest.TestCase):
         self.assertIn("¥0.028", image_models["gpt-image-2"]["price"])
         self.assertEqual(image_models["gpt-image-2"]["family"], "OpenAI")
         self.assertEqual(image_models["gpt-image-2-special"]["credits"], 4)
+        for spec in image_models.values():
+            self.assertEqual(spec["input_capabilities"]["schema_version"], "1.0")
+            self.assertEqual(spec["input_capabilities"]["images"]["status"], "declared")
 
     def test_reference_fields_are_rejected(self):
         image_response = self.client.post("/api/batches", json={
