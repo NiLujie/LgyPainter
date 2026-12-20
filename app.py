@@ -43,6 +43,7 @@ from config import (
 from asset_store import AssetInUseError, AssetNotFoundError, AssetStore, AssetStoreError
 from model_catalog import CATALOG_UPDATED_AT, PRICE_NOTE
 from task_schema import build_generation_job
+from pipeline_preflight import PipelinePreflightError, preflight_jobs
 from image_utils import PROMPT_FILE_EXTS, parse_prompt_file
 from video_models import build_video_payload, public_video_models
 from creative_agent import CreativeAgent
@@ -419,6 +420,24 @@ def delete_asset(asset_id: str):
     except AssetNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return {"ok": True}
+
+
+@app.post("/api/pipeline/preflight", dependencies=[Depends(require_access)])
+async def preflight_pipeline(file: UploadFile = File(...)):
+    """Parse and validate a JSONL generation plan without provider submission."""
+    _require_local_asset_library()
+    if not (file.filename or "").lower().endswith(".jsonl"):
+        raise HTTPException(status_code=400, detail="流水线计划必须是 .jsonl 文件")
+    try:
+        content = await file.read()
+        return preflight_jobs(
+            content,
+            image_models=IMAGE_MODELS,
+            video_models=public_video_models(),
+            get_asset=asset_store.get_asset,
+        )
+    except PipelinePreflightError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def _safe_task_name(task_name: str, batch_id: str) -> str:

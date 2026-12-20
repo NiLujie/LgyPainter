@@ -445,6 +445,7 @@ LgyPainter/
 | `GET` | `/api/assets` | 分页筛选本地素材库 |
 | `GET` | `/api/assets/{id}` | 查看素材元数据和任务引用 |
 | `DELETE` | `/api/assets/{id}` | 删除未被任务引用的素材 |
+| `POST` | `/api/pipeline/preflight` | 预检 `jobs.jsonl` 的素材引用与模型限制，不提交生成 |
 
 本地/桌面运行时，可在“素材库”导入并管理图片、视频参考素材。二进制文件保存在本机；
 当前版本不会在未验证供应商接口字段的情况下，把参考素材自动提交到生成请求。
