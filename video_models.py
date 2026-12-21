@@ -8,6 +8,8 @@ from model_catalog import VIDEO_MODELS, public_video_models
 def build_video_payload(
     *, model: str, prompt: str, seconds: int | str, size: str = "",
     resolution: str = "", generate_audio: bool | None = None, fps: int | None = None,
+    images: list[str] | None = None, videos: list[str] | None = None,
+    audios: list[str] | None = None,
 ) -> dict[str, Any]:
     """校验模型能力并构建供应商视频请求。"""
     capability = VIDEO_MODELS.get(model)
@@ -55,6 +57,13 @@ def build_video_payload(
         payload["fps"] = fps
     elif fps is not None:
         raise ValueError("所选模型不支持帧率参数")
+
+    # 统一视频接口以 images / videos / audios 接收参考素材。数据仅在提交阶段
+    # 存在，持久层仍保留 asset_id。必须先加入，不能被音频能力的早返回吞掉。
+    for field, values in (("images", images), ("videos", videos), ("audios", audios)):
+        cleaned = [value for value in (values or []) if isinstance(value, str) and value]
+        if cleaned:
+            payload[field] = cleaned
 
     if not capability.get("supports_generate_audio", False):
         if generate_audio:

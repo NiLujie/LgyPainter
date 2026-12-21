@@ -1,7 +1,7 @@
 import os
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import generation_service
 import api_client
@@ -47,6 +47,19 @@ class TaskStoreTests(unittest.TestCase):
             path = os.path.join(tmp, "tasks.sqlite3")
             TaskStore(path).bind("task-1", "key-1")
             self.assertEqual(TaskStore(path).get_key_id("task-1"), "key-1")
+
+
+class ImageApiContractTests(unittest.TestCase):
+    def test_reference_data_uris_are_sent_in_image_field(self):
+        response = Mock(status_code=200)
+        response.json.return_value = {"task_id": "provider-image"}
+        with patch.object(api_client.requests, "post", return_value=response) as request:
+            result = api_client.submit_task(
+                "secret", "gpt-image-2", "a studio product photo", "1024x1024",
+                references=["data:image/png;base64,AA=="],
+            )
+        self.assertEqual(result.task_id, "provider-image")
+        self.assertEqual(request.call_args.kwargs["json"]["image"], ["data:image/png;base64,AA=="])
 
 
 class GenerationServiceTests(unittest.TestCase):

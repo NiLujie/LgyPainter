@@ -42,7 +42,7 @@ from config import (
 )
 from asset_store import AssetInUseError, AssetNotFoundError, AssetStore, AssetStoreError
 from model_catalog import CATALOG_UPDATED_AT, PRICE_NOTE
-from task_schema import build_generation_job
+from task_schema import AssetReference, build_generation_job
 from pipeline_preflight import PipelinePreflightError, preflight_jobs
 from image_utils import PROMPT_FILE_EXTS, parse_prompt_file
 from video_models import build_video_payload, public_video_models
@@ -73,10 +73,10 @@ OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
 VIDEO_OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
 UPLOAD_ROOT.mkdir(parents=True, exist_ok=True)
 
-store = BatchStore(TASK_DB_FILE)
-manager = BatchManager(store)
-agent = CreativeAgent(TASK_DB_FILE, str(UPLOAD_ROOT / "deepseek-settings.json"))
 asset_store = AssetStore(ASSET_ROOT_PATH, ASSET_DB_PATH)
+store = BatchStore(TASK_DB_FILE)
+manager = BatchManager(store, asset_store=asset_store)
+agent = CreativeAgent(TASK_DB_FILE, str(UPLOAD_ROOT / "deepseek-settings.json"))
 
 
 @asynccontextmanager
@@ -117,6 +117,7 @@ class BatchCreate(BaseModel):
     prompts: list[str] = Field(default_factory=list, max_length=1000)
     count_per_prompt: int = Field(default=1, ge=1, le=1000)
     output_root: str = Field(default="", max_length=1024)
+    input_assets: list[AssetReference] = Field(default_factory=list, max_length=64)
 
     @model_validator(mode="after")
     def validate_model_and_content(self):
@@ -149,6 +150,7 @@ class VideoBatchCreate(BaseModel):
     fps: int | None = Field(default=None, ge=1, le=60)
     generate_audio: bool | None = None
     output_root: str = Field(default="", max_length=1024)
+    input_assets: list[AssetReference] = Field(default_factory=list, max_length=64)
 
     @model_validator(mode="after")
     def validate_content(self):
@@ -188,18 +190,67 @@ class AssetLinkCreate(BaseModel):
     batch_id: str = Field(default="", max_length=80)
 
 
+def _reference_capability_for(kind: str) -> str:
+    return {"image": "images", "video": "videos", "audio": "audios"}[kind]
+
+
+def _validate_input_assets(input_assets: list[AssetReference], *, model: str,
+                           media_type: str) -> list[dict]:
+    """Validate local references before a batch is made visible to the worker."""
+    if not input_assets:
+        return []
+    _require_local_asset_library()
+    catalog = IMAGE_MODELS if media_type == "image" else public_video_models()
+    capability = catalog.get(model)
+    if not capability:
+        raise HTTPException(status_code=400, detail="不支持的模型")
+    capabilities = capability.get("input_capabilities") or {}
+    normalized = [reference.model_dump(mode="json") for reference in input_assets]
+    counts: dict[str, int] = {}
+    for reference in normalized:
+        try:
+            asset = asset_store.get_asset(reference["asset_id"])
+        except AssetNotFoundError as exc:
+            raise HTTPException(status_code=400, detail=f"参考素材不存在：{reference['asset_id']}") from exc
+        if asset["kind"] != reference["kind"]:
+            raise HTTPException(status_code=400, detail=f"参考素材类型不匹配：{asset['filename']}")
+        key = _reference_capability_for(reference["kind"])
+        counts[key] = counts.get(key, 0) + 1
+    for key, count in counts.items():
+        rule = capabilities.get(key) or {}
+        status = rule.get("status", "unknown")
+        maximum = rule.get("max_items")
+        if status == "unsupported":
+            raise HTTPException(status_code=400, detail=f"所选模型不支持{key}参考素材")
+        if maximum is not None and count > maximum:
+            raise HTTPException(status_code=400, detail=f"所选模型最多支持 {maximum} 个{key}参考素材")
+    return normalized
+
+
+def _link_item_assets(batch_id: str, items: list[dict]) -> None:
+    for item in items:
+        refs = item.get("input_assets") or []
+        if refs:
+            asset_store.link_assets(
+                job_id=item["job_id"], batch_id=batch_id,
+                asset_ids=[reference["asset_id"] for reference in refs],
+            )
+
+
 def _build_items(payload: BatchCreate) -> list[dict]:
     items: list[dict] = []
     options = {"size": payload.size, "resolution": payload.resolution}
+    input_assets = _validate_input_assets(payload.input_assets, model=payload.model, media_type="image")
 
     def item_for(prompt: str) -> dict:
         job = build_generation_job(
             media_type="image", model=payload.model, prompt=prompt,
             parameters=options, output={"count": 1},
+            input_assets=[AssetReference.model_validate(reference) for reference in input_assets],
         )
         return {
             "job_id": job["job_id"], "job": job, "prompt": prompt,
-            "options": options, "input_assets": [],
+            "options": options, "input_assets": input_assets,
         }
 
     if payload.kind == "prompt_batch":
@@ -230,6 +281,7 @@ def _build_video_items(payload: VideoBatchCreate) -> tuple[list[dict], dict]:
         "fps": payload.fps,
         "generate_audio": payload.generate_audio,
     }
+    input_assets = _validate_input_assets(payload.input_assets, model=payload.model, media_type="video")
     validated = build_video_payload(
         model=payload.model, prompt=prompts[0], seconds=payload.seconds,
         size=payload.size, resolution=payload.resolution,
@@ -242,10 +294,11 @@ def _build_video_items(payload: VideoBatchCreate) -> tuple[list[dict], dict]:
             job = build_generation_job(
                 media_type="video", model=payload.model, prompt=prompt,
                 parameters=options, output={"count": 1},
+                input_assets=[AssetReference.model_validate(reference) for reference in input_assets],
             )
             items.append({
                 "job_id": job["job_id"], "job": job, "prompt": prompt,
-                "options": options, "input_assets": [],
+                "options": options, "input_assets": input_assets,
             })
     if len(items) > MAX_VIDEOS_PER_BATCH:
         raise HTTPException(
@@ -557,8 +610,10 @@ def create_batch(payload: BatchCreate):
     real_id = store.create_batch(
         payload.kind, task_name, payload.model, payload.size, output_dir, items,
         request={"count_per_prompt": payload.count_per_prompt,
-                 "resolution": payload.resolution},
+                 "resolution": payload.resolution,
+                 "input_assets": [reference.model_dump(mode="json") for reference in payload.input_assets]},
     )
+    _link_item_assets(real_id, items)
     real_output = _create_output_directory(output_root, task_name, real_id)
     store.set_output_dir(real_id, real_output)
     manager.submit(real_id)
@@ -579,6 +634,7 @@ def create_video_batch(payload: VideoBatchCreate):
         placeholder_dir, items, media_type="video",
         request={**options, "count_per_prompt": payload.count_per_prompt},
     )
+    _link_item_assets(real_id, items)
     store.set_output_dir(real_id, _create_output_directory(output_root, task_name, real_id))
     manager.submit(real_id)
     return store.get_batch(real_id)

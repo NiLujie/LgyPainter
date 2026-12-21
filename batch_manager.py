@@ -8,6 +8,7 @@ import threading
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 
 from batch_store import BatchStore
+from asset_store import AssetStore
 from config import GLOBAL_GENERATION_CONCURRENCY, MAX_ACTIVE_BATCHES, TASK_DB_FILE
 from fair_scheduler import FairExecutionSlots
 from generation_service import (
@@ -16,13 +17,15 @@ from generation_service import (
 )
 from image_utils import is_url
 from video_models import build_video_payload
+from reference_media import resolve_reference_assets
 
 logger = logging.getLogger(__name__)
 
 
 class BatchManager:
-    def __init__(self, store: BatchStore | None = None):
+    def __init__(self, store: BatchStore | None = None, asset_store: AssetStore | None = None):
         self.store = store or BatchStore(TASK_DB_FILE)
+        self.asset_store = asset_store
         self._batch_executor = ThreadPoolExecutor(
             max_workers=MAX_ACTIVE_BATCHES, thread_name_prefix="batch")
         self._tracked: set[str] = set()
@@ -150,6 +153,7 @@ class BatchManager:
 
         try:
             legacy_references = item.get("references") or []
+            input_assets = item.get("input_assets") or []
             legacy_options = item.get("options") or batch.get("request") or {}
             resumes_submitted_video = (
                 batch.get("media_type") == "video"
@@ -162,12 +166,17 @@ class BatchManager:
                 ))
             ):
                 raise RuntimeError("当前版本已取消参考素材，请创建新的纯文本任务")
+            if input_assets and not self.asset_store:
+                raise RuntimeError("当前运行环境未初始化本地素材库")
+            references = resolve_reference_assets(self.asset_store, input_assets) if input_assets else {
+                "images": [], "videos": [], "audios": []}
             if batch.get("media_type") == "video":
-                self._process_video_item(batch, item, on_submitted)
+                self._process_video_item(batch, item, on_submitted, references)
                 return
             task_id, results, _message = generate_and_wait(
                 batch["model"], item["prompt"], batch["size"],
                 batch["output_dir"], resolution=legacy_options.get("resolution", ""),
+                references=references["images"],
                 on_submitted=on_submitted,
             )
             provider_task_id = provider_task_id or task_id
@@ -179,7 +188,7 @@ class BatchManager:
             logger.warning("生成失败 batch=%s item=%s: %s", batch["id"], item["id"], exc)
             self.store.finish_item(item["id"], "failed", error=str(exc))
 
-    def _process_video_item(self, batch: dict, item: dict, on_submitted) -> None:
+    def _process_video_item(self, batch: dict, item: dict, on_submitted, references: dict[str, list[str]]) -> None:
         if item.get("provider_task_id") and item.get("key_id"):
             task_id, results, _message = resume_video_and_wait(
                 item["provider_task_id"], item["key_id"], batch["output_dir"])
@@ -191,6 +200,7 @@ class BatchManager:
                 resolution=options.get("resolution", ""),
                 generate_audio=options.get("generate_audio"),
                 fps=options.get("fps"),
+                images=references["images"], videos=references["videos"], audios=references["audios"],
             )
             task_id, results, _message = generate_video_and_wait(
                 payload, batch["output_dir"], on_submitted=on_submitted)

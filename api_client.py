@@ -43,7 +43,7 @@ def _retry_after_seconds(resp) -> int | None:
 # 提交任务
 # ---------------------------------------------------------------------------
 def submit_task(api_key: str, model: str, prompt: str, size: str,
-                resolution: str = "") -> ImageSubmission:
+                resolution: str = "", references: list[str] | None = None) -> ImageSubmission:
     """提交生成任务，兼容异步任务回执和同步图片结果。"""
     headers = {
         'Authorization': f'Bearer {api_key}',
@@ -58,6 +58,10 @@ def submit_task(api_key: str, model: str, prompt: str, size: str,
     }
     if resolution:
         payload["resolution"] = resolution
+    # 统一图片接口沿用历史兼容字段 ``image``；值为一条或多条 data URI。
+    # 任务层只保存 asset_id，Data URI 仅在进程内构造并发送。
+    if references:
+        payload["image"] = references
     try:
         resp = requests.post(
             f"{LINGGANYA_BASE_URL}/generations",

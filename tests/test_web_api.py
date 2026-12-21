@@ -157,6 +157,26 @@ class WebApiTests(unittest.TestCase):
         })
         self.assertEqual(video_response.status_code, 422)
 
+    def test_image_batch_persists_selected_local_reference(self):
+        image = BytesIO()
+        Image.new("RGB", (16, 16), "purple").save(image, "PNG")
+        imported = self.client.post("/api/assets", files={
+            "file": ("reference.png", image.getvalue(), "image/png"),
+        })
+        self.assertEqual(imported.status_code, 200)
+        asset = imported.json()["asset"]
+        response = self.client.post("/api/batches", json={
+            "kind": "quick", "title": "带参考图", "model": "gpt-image-2",
+            "size": "1024x1024", "prompt": "a purple product still life",
+            "input_assets": [{"asset_id": asset["id"], "kind": "image", "role": "reference"}],
+        })
+        self.assertEqual(response.status_code, 200)
+        batch = self.store.get_batch(response.json()["id"], include_items=True)
+        self.assertEqual(batch["items"][0]["input_assets"], [{
+            "asset_id": asset["id"], "kind": "image", "role": "reference",
+        }])
+        self.assertEqual(self.asset_store.list_links(asset["id"])[0]["job_id"], batch["items"][0]["job_id"])
+
     def test_create_and_cancel_queued_batch(self):
         response = self.client.post("/api/batches", json={
             "kind": "quick",

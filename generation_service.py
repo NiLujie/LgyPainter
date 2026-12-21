@@ -106,7 +106,8 @@ def _inline_images(submission: ImageSubmission, save_dir: str) -> list[str]:
     return images
 
 
-def _submit_from_pool(model: str, prompt: str, size: str, resolution: str = ""):
+def _submit_from_pool(model: str, prompt: str, size: str, resolution: str = "",
+                      references: list[str] | None = None):
     """从池中选择 Key 并提交；Key 被明确拒绝时尝试池中其他 Key。"""
     if not len(key_pool):
         raise KeyPoolError("服务端未配置 API Key 池")
@@ -117,7 +118,7 @@ def _submit_from_pool(model: str, prompt: str, size: str, resolution: str = ""):
         lease = key_pool.acquire(timeout=KEY_ACQUIRE_TIMEOUT_SECONDS)
         try:
             submission = _normalize_image_submission(
-                submit_task(lease.secret, model, prompt, size, resolution))
+                submit_task(lease.secret, model, prompt, size, resolution, references))
             task_id = _submission_task_id(submission)
         except Exception as exc:
             lease.release(success=False, error=exc)
@@ -142,27 +143,28 @@ def _submit_from_pool(model: str, prompt: str, size: str, resolution: str = ""):
 
 
 def _submit_external(api_key: str, model: str, prompt: str,
-                     size: str, resolution: str = "") -> tuple[str, None]:
-    submission = _normalize_image_submission(submit_task(api_key, model, prompt, size, resolution))
+                     size: str, resolution: str = "", references: list[str] | None = None) -> tuple[str, None]:
+    submission = _normalize_image_submission(submit_task(api_key, model, prompt, size, resolution, references))
     task_id = _submission_task_id(submission)
     task_store.bind(task_id, _external_key_id(api_key))
     return task_id, None, submission
 
 
 def _submit(model: str, prompt: str, size: str, fallback_api_key: str = "",
-            resolution: str = ""):
+            resolution: str = "", references: list[str] | None = None):
     # 只要池中有 Key，就禁止前端传入的 Key 绕过池。
     if len(key_pool):
-        return _submit_from_pool(model, prompt, size, resolution)
+        return _submit_from_pool(model, prompt, size, resolution, references)
     if fallback_api_key and fallback_api_key.strip():
-        return _submit_external(fallback_api_key.strip(), model, prompt, size, resolution)
+        return _submit_external(fallback_api_key.strip(), model, prompt, size, resolution, references)
     raise KeyPoolError("未配置 API Key：请设置 LINGGANYA_API_KEYS")
 
 
 def submit_managed_task(model: str, prompt: str, size: str,
-                        fallback_api_key: str = "", resolution: str = "") -> str:
+                        fallback_api_key: str = "", resolution: str = "",
+                        references: list[str] | None = None) -> str:
     """仅提交任务，并持久化任务与 Key 的绑定。"""
-    task_id, lease, _submission = _submit(model, prompt, size, fallback_api_key, resolution)
+    task_id, lease, _submission = _submit(model, prompt, size, fallback_api_key, resolution, references)
     if lease:
         lease.release(success=True)
     return task_id
@@ -172,10 +174,11 @@ def generate_and_wait(model: str, prompt: str, size: str,
                       save_dir: str = "generated_images",
                       fallback_api_key: str = "",
                       resolution: str = "",
+                      references: list[str] | None = None,
                       on_submitted: Callable[[str, str], None] | None = None,
                       ) -> tuple[str, list[str], str]:
     """提交并等待任务完成；整个任务生命周期固定使用同一个 Key。"""
-    task_id, lease, submission = _submit(model, prompt, size, fallback_api_key, resolution)
+    task_id, lease, submission = _submit(model, prompt, size, fallback_api_key, resolution, references)
     api_key = lease.secret if lease else fallback_api_key.strip()
     key_id = lease.key_id if lease else _external_key_id(api_key)
     try:

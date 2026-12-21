@@ -8,8 +8,8 @@
   <link rel="icon" type="image/png" href="/assets/logo-goose.png">
   <link rel="apple-touch-icon" href="/assets/logo-goose.png">
   <meta name="color-scheme" content="light dark">
-  <link rel="stylesheet" href="/assets/styles.css?v=5.11.0">
-  <link rel="stylesheet" href="/assets/creative-agent.css?v=5.11.0">
+  <link rel="stylesheet" href="/assets/styles.css?v=5.12.0">
+  <link rel="stylesheet" href="/assets/creative-agent.css?v=5.12.0">
 </head>
 <body>
   <div class="ambient ambient-one"></div>
@@ -66,6 +66,7 @@
               <label class="field"><span>输出位置 <button class="tooltip-trigger" type="button" aria-label="查看输出位置说明" data-tooltip="未选择时使用应用的默认保存位置；选择文件夹后，后续结果会保存到该目录。同名任务归入同一项目，每次创建保留独立批次。">i</button></span><div class="path-picker"><input id="imageOutputRoot" type="text" readonly placeholder="使用默认保存位置" aria-label="图片输出位置（通过选择文件夹设置）"><button class="secondary-button folder-picker hidden" id="imageOutputPicker" type="button">选择文件夹</button><button class="secondary-button output-reset" id="imageOutputReset" type="button">默认位置</button></div></label>
               <div class="field-row two"><label class="field"><span>供应商</span><select id="imageProvider"></select></label><label class="field"><span>模型</span><select id="quickModel"></select></label></div>
               <div class="model-capability" id="imageCapabilityText"></div>
+              <div class="reference-control" id="imageReferenceControl"></div>
               <label class="field"><span>画布尺寸</span><select id="quickSize"></select></label>
               <label class="field hidden" id="imageResolutionField"><span>分辨率</span><select id="imageResolution"></select></label>
               <label class="field"><span>每条 Prompt 生成</span><div class="number-suffix"><input id="quickCount" type="number" min="1" max="1000" value="1"><span>张</span></div></label>
@@ -121,6 +122,7 @@
               <label class="field toggle-field hidden" id="videoAudioField"><span>生成音频</span><span class="toggle-line"><input id="videoGenerateAudio" type="checkbox"><b>随视频生成音频</b></span></label>
               <label class="field"><span>每条 Prompt 生成</span><div class="number-suffix"><input id="videoCount" type="number" min="1" max="50" value="1"><span>个</span></div></label>
               <div class="model-capability" id="videoCapabilityText"></div>
+              <div class="reference-control" id="videoReferenceControl"></div>
               <div class="capacity-note"><span>▶</span><p><strong>视频调度</strong><br>自动共享 Key 池可用容量；提交后关闭页面不会停止任务。</p></div>
               <button class="primary-button" type="submit"><span>创建视频任务</span><b>→</b></button>
             </div>
@@ -179,6 +181,14 @@
     </section>
   </div>
 
+  <div class="modal-backdrop" id="referencePickerModal" aria-hidden="true">
+    <section class="auth-card reference-picker" role="dialog" aria-modal="true" aria-labelledby="referencePickerTitle">
+      <span class="step">参考素材</span><h2 id="referencePickerTitle">选择参考素材</h2>
+      <p id="referencePickerHint"></p><div class="reference-picker-list" id="referencePickerList"></div>
+      <div class="confirm-actions"><button class="secondary-button" id="referencePickerCancel" type="button">取消</button><button class="primary-button" id="referencePickerApply" type="button"><span>应用选择</span><b>→</b></button></div>
+    </section>
+  </div>
+
   <div class="toast-region" id="toastRegion" aria-live="polite"></div>
   <button class="back-to-top" id="backToTop" type="button" aria-label="回到页面顶部">↑</button>
   <aside id="creativeAgent" class="creative-agent" aria-label="创作助手" hidden>
@@ -217,7 +227,7 @@
     </div>
     <form id="agentChatForm" class="agent-composer"><label class="field"><span>你的需求或补充</span><textarea id="agentInput" rows="3" maxlength="8000" placeholder="例如：20张超市购物监控图，取货的手与上半身可见，不描述面部" required></textarea></label><div class="agent-actions"><button id="agentNew" class="text-button" type="button">新对话</button><button id="agentStop" class="secondary-button" type="button" hidden>停止处理</button><button id="agentSend" class="primary-button" type="submit">发送需求</button></div></form>
   </aside>
-  <script src="/assets/app.js?v=5.11.0" defer></script>
-  <script src="/assets/creative-agent.js?v=5.11.0" defer></script>
+  <script src="/assets/app.js?v=5.12.0" defer></script>
+  <script src="/assets/creative-agent.js?v=5.12.0" defer></script>
 </body>
 </html>

@@ -51,6 +51,14 @@ class VideoModelTests(unittest.TestCase):
         self.assertEqual(payload["resolution"], "720p")
         self.assertEqual(payload["seconds"], 12)
 
+    def test_reference_media_is_preserved_for_standard_video_models(self):
+        payload = build_video_payload(
+            model="gemini_omni_flash", prompt="test", seconds=10, size="16:9",
+            images=["data:image/png;base64,AA=="], videos=["data:video/mp4;base64,AA=="],
+        )
+        self.assertEqual(payload["images"], ["data:image/png;base64,AA=="])
+        self.assertEqual(payload["videos"], ["data:video/mp4;base64,AA=="])
+
     def test_resolution_priced_model_requires_resolution(self):
         with self.assertRaisesRegex(ValueError, "分辨率"):
             build_video_payload(
