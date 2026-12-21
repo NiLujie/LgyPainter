@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+import zipfile
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
@@ -156,6 +157,17 @@ class WebApiTests(unittest.TestCase):
             "reference_videos": ["https://example.com/cat.mp4"],
         })
         self.assertEqual(video_response.status_code, 422)
+
+    def test_zip_prompt_bundle_imports_manifest_without_extracting_media(self):
+        bundle = BytesIO()
+        with zipfile.ZipFile(bundle, "w") as archive:
+            archive.writestr("materials/reference.png", b"not imported by prompt endpoint")
+            archive.writestr("jobs.jsonl", '{"prompt":"first image"}\n{"prompt":"second image"}\n')
+        response = self.client.post("/api/uploads/prompts", files={
+            "file": ("campaign.zip", bundle.getvalue(), "application/zip"),
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["prompts"], ["first image", "second image"])
 
     def test_image_batch_persists_selected_local_reference(self):
         image = BytesIO()

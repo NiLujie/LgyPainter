@@ -8,8 +8,8 @@
   <link rel="icon" type="image/png" href="/assets/logo-goose.png">
   <link rel="apple-touch-icon" href="/assets/logo-goose.png">
   <meta name="color-scheme" content="light dark">
-  <link rel="stylesheet" href="/assets/styles.css?v=5.12.0">
-  <link rel="stylesheet" href="/assets/creative-agent.css?v=5.12.0">
+  <link rel="stylesheet" href="/assets/styles.css?v=5.12.1">
+  <link rel="stylesheet" href="/assets/creative-agent.css?v=5.12.1">
 </head>
 <body>
   <div class="ambient ambient-one"></div>
@@ -58,7 +58,7 @@
             <div>
               <div class="panel-head"><div><span class="step">01</span><h3>描述你的画面</h3></div><span class="muted" id="imagePromptSummary">必填</span></div>
               <label class="field prompt-field"><span>图片 Prompt（每行一条）</span><textarea id="batchPrompts" rows="12" placeholder="每行一条图片 Prompt；只填一行即单条生成，自动去空和去重……"></textarea></label>
-              <label class="compact-upload"><input id="promptFile" type="file" accept=".txt,.csv,.xlsx,.jsonl" hidden><span>⇧</span><div><strong>导入 Prompt 文件</strong><small>TXT / CSV / XLSX / JSONL</small></div></label>
+              <label class="compact-upload"><input id="promptFile" type="file" accept=".txt,.csv,.xlsx,.jsonl,.zip" hidden><span>⇧</span><div><strong>导入 Prompt 文件</strong><small>TXT / CSV / XLSX / JSONL / ZIP</small></div></label>
             </div>
             <div class="video-settings">
               <div class="panel-head"><div><span class="step warm">02</span><h3>设置图片</h3></div></div>
@@ -105,7 +105,7 @@
             <div class="video-main-fields">
               <div class="panel-head"><div><span class="step">01</span><h3>描述动态画面</h3></div><span class="muted" id="videoPromptSummary">0 条</span></div>
               <label class="field prompt-field"><span>视频 Prompt（每行一条）</span><textarea id="videoPrompts" rows="12" placeholder="每行一条视频 Prompt；只填一行即单条生成，自动去空和去重……"></textarea></label>
-              <label class="compact-upload"><input id="videoPromptFile" type="file" accept=".txt,.csv,.xlsx,.jsonl" hidden><span>⇧</span><div><strong>导入 Prompt 文件</strong><small>TXT / CSV / XLSX / JSONL</small></div></label>
+              <label class="compact-upload"><input id="videoPromptFile" type="file" accept=".txt,.csv,.xlsx,.jsonl,.zip" hidden><span>⇧</span><div><strong>导入 Prompt 文件</strong><small>TXT / CSV / XLSX / JSONL / ZIP</small></div></label>
             </div>
 
             <div class="video-settings">
@@ -227,7 +227,7 @@
     </div>
     <form id="agentChatForm" class="agent-composer"><label class="field"><span>你的需求或补充</span><textarea id="agentInput" rows="3" maxlength="8000" placeholder="例如：20张超市购物监控图，取货的手与上半身可见，不描述面部" required></textarea></label><div class="agent-actions"><button id="agentNew" class="text-button" type="button">新对话</button><button id="agentStop" class="secondary-button" type="button" hidden>停止处理</button><button id="agentSend" class="primary-button" type="submit">发送需求</button></div></form>
   </aside>
-  <script src="/assets/app.js?v=5.12.0" defer></script>
-  <script src="/assets/creative-agent.js?v=5.12.0" defer></script>
+  <script src="/assets/app.js?v=5.12.1" defer></script>
+  <script src="/assets/creative-agent.js?v=5.12.1" defer></script>
 </body>
 </html>

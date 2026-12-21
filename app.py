@@ -44,7 +44,7 @@ from asset_store import AssetInUseError, AssetNotFoundError, AssetStore, AssetSt
 from model_catalog import CATALOG_UPDATED_AT, PRICE_NOTE
 from task_schema import AssetReference, build_generation_job
 from pipeline_preflight import PipelinePreflightError, preflight_jobs
-from image_utils import PROMPT_FILE_EXTS, parse_prompt_file
+from image_utils import PROMPT_ARCHIVE_EXTS, PROMPT_FILE_EXTS, parse_prompt_archive, parse_prompt_file
 from video_models import build_video_payload, public_video_models
 from creative_agent import CreativeAgent
 from version import APP_VERSION
@@ -359,13 +359,15 @@ def verify_session():
 @app.post("/api/uploads/prompts", dependencies=[Depends(require_access)])
 async def upload_prompts(file: UploadFile = File(...)):
     suffix = Path(file.filename or "").suffix.lower()
-    if suffix not in PROMPT_FILE_EXTS:
+    if suffix not in (*PROMPT_FILE_EXTS, *PROMPT_ARCHIVE_EXTS):
         raise HTTPException(status_code=400, detail=f"不支持的 Prompt 文件格式: {suffix}")
     token = f"prompt_{uuid.uuid4().hex}{suffix}"
     destination = UPLOAD_ROOT / token
     try:
         destination.write_bytes(await file.read())
-        prompts = parse_prompt_file(str(destination))
+        prompts = parse_prompt_archive(str(destination)) if suffix in PROMPT_ARCHIVE_EXTS else parse_prompt_file(str(destination))
+    except (ValueError, ImportError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     finally:
         destination.unlink(missing_ok=True)
     return {"prompts": prompts, "count": len(prompts)}

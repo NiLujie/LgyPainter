@@ -5,10 +5,16 @@ import json
 import hashlib
 import logging
 import requests
+import tempfile
+import zipfile
+from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
 PROMPT_FILE_EXTS = ('.txt', '.csv', '.xlsx', '.jsonl')
+PROMPT_ARCHIVE_EXTS = ('.zip',)
+MAX_PROMPT_ARCHIVE_ENTRIES = 2_000
+MAX_PROMPT_ARCHIVE_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
 
 
 def save_binary_image(binary_data: bytes, save_dir: str) -> str:
@@ -86,6 +92,41 @@ def parse_prompt_file(file_path: str) -> list[str]:
         raise ValueError("文件中未解析到任何有效 prompt")
     logger.info("从 %s 解析到 %d 条 prompt", os.path.basename(file_path), len(result))
     return result
+
+
+def parse_prompt_archive(file_path: str) -> list[str]:
+    """Read prompts from one manifest inside a ZIP without extracting its contents.
+
+    Supported manifest names are ``jobs.jsonl`` and ``prompts.<ext>``.  A ZIP is
+    intentionally a prompt-bundle transport at this boundary; reference-media
+    mapping requires a GenerationJob JSONL manifest and is not guessed from
+    filenames.
+    """
+    try:
+        with zipfile.ZipFile(file_path) as archive:
+            members = [member for member in archive.infolist() if not member.is_dir()]
+            if len(members) > MAX_PROMPT_ARCHIVE_ENTRIES:
+                raise ValueError(f"ZIP 内文件不能超过 {MAX_PROMPT_ARCHIVE_ENTRIES} 个")
+            if sum(member.file_size for member in members) > MAX_PROMPT_ARCHIVE_UNCOMPRESSED_BYTES:
+                raise ValueError("ZIP 解压后内容不能超过 50 MB")
+            candidates = []
+            for member in members:
+                name = Path(member.filename).name.lower()
+                suffix = Path(name).suffix
+                if name in {"jobs.jsonl", "prompts.jsonl"} or name == "prompts.txt" or name == "prompts.csv" or name == "prompts.xlsx":
+                    candidates.append(member)
+            if not candidates:
+                raise ValueError("ZIP 中需要包含 jobs.jsonl 或 prompts.txt / csv / xlsx / jsonl")
+            # Prefer an explicit generation manifest, then the smallest lexical name.
+            candidates.sort(key=lambda member: (Path(member.filename).name.lower() != "jobs.jsonl", member.filename.lower()))
+            manifest = candidates[0]
+            suffix = Path(manifest.filename).suffix.lower()
+            with tempfile.TemporaryDirectory() as temporary:
+                destination = Path(temporary) / f"prompts{suffix}"
+                destination.write_bytes(archive.read(manifest))
+                return parse_prompt_file(str(destination))
+    except zipfile.BadZipFile as exc:
+        raise ValueError("ZIP 文件损坏或不是有效压缩包") from exc
 
 
 def _parse_txt(file_path: str) -> list[str]:
