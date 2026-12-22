@@ -39,6 +39,31 @@ def _retry_after_seconds(resp) -> int | None:
         return None
 
 
+def upload_reference_image(api_key: str, data_uri: str) -> str:
+    """Upload an in-memory local reference using the generation request's Key."""
+    try:
+        response = requests.post(
+            f"{LINGGANYA_BASE_URL.rstrip('/').removesuffix('/images')}/files",
+            headers={"Authorization": f"Bearer {api_key}"},
+            data={"file": data_uri, "filename": "reference"}, timeout=60,
+        )
+    except requests.exceptions.RequestException as exc:
+        raise APIError(f"参考图片上传失败: {exc}") from exc
+    try:
+        body = response.json()
+    except ValueError:
+        body = {}
+    if not 200 <= response.status_code < 300:
+        detail = body.get("error", {})
+        message = detail.get("message", "") if isinstance(detail, dict) else ""
+        raise APIError(f"参考图片上传失败 (HTTP {response.status_code}): {message or body.get('message', '请检查接口配置')}",
+                       status_code=response.status_code, retry_after=_retry_after_seconds(response))
+    file_id = body.get("file_id") or body.get("id")
+    if not isinstance(file_id, str) or not file_id.startswith("file_"):
+        raise APIError("参考图片上传成功但响应中没有有效 file_id")
+    return file_id
+
+
 # ---------------------------------------------------------------------------
 # 提交任务
 # ---------------------------------------------------------------------------
@@ -58,10 +83,9 @@ def submit_task(api_key: str, model: str, prompt: str, size: str,
     }
     if resolution:
         payload["resolution"] = resolution
-    # 统一图片接口沿用历史兼容字段 ``image``；值为一条或多条 data URI。
-    # 任务层只保存 asset_id，Data URI 仅在进程内构造并发送。
     if references:
-        payload["image"] = references
+        payload["images"] = [upload_reference_image(api_key, value) if value.startswith("data:") else value
+                             for value in references]
     try:
         resp = requests.post(
             f"{LINGGANYA_BASE_URL}/generations",

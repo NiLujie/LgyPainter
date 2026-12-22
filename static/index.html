@@ -8,8 +8,8 @@
   <link rel="icon" type="image/png" href="/assets/logo-goose.png">
   <link rel="apple-touch-icon" href="/assets/logo-goose.png">
   <meta name="color-scheme" content="light dark">
-  <link rel="stylesheet" href="/assets/styles.css?v=5.12.1">
-  <link rel="stylesheet" href="/assets/creative-agent.css?v=5.12.1">
+  <link rel="stylesheet" href="/assets/styles.css?v=5.12.2">
+  <link rel="stylesheet" href="/assets/creative-agent.css?v=5.12.2">
 </head>
 <body>
   <div class="ambient ambient-one"></div>
@@ -27,6 +27,7 @@
         <button class="nav-item" data-view="tasks"><span class="nav-icon" aria-hidden="true">📋</span>任务中心</button>
         <button class="nav-item" data-view="statistics"><span class="nav-icon" aria-hidden="true">📊</span>使用统计</button>
         <button class="nav-item" data-view="system"><span class="nav-icon" aria-hidden="true">💻</span>系统状态</button>
+        <button class="nav-item" data-view="guide"><span class="nav-icon" aria-hidden="true">📖</span>使用指南</button>
       </nav>
       <div class="sidebar-foot">
         <div class="pool-mini">
@@ -135,11 +136,28 @@
         <div class="filter-row" id="taskFilters">
           <button class="filter active" data-status="">全部</button><button class="filter" data-status="running">运行中</button><button class="filter" data-status="queued">排队中</button><button class="filter" data-status="completed">已完成</button><button class="filter" data-status="failed">需处理</button>
         </div>
-        <div class="task-toolbar"><div class="filter-row media-filters" id="mediaFilters"><button class="filter active" data-media="">全部媒介</button><button class="filter" data-media="image">图片</button><button class="filter" data-media="video">视频</button></div><div class="task-list-options"><label class="page-size-select"><span>每页</span><select id="taskPageSize"><option value="10" selected>10 个任务</option><option value="20">20 个任务</option><option value="50">50 个任务</option></select></label><label class="archive-toggle"><input id="includeArchived" type="checkbox"><span>显示 90 天前已结束任务</span></label></div></div>
+        <div class="task-toolbar"><div class="filter-row media-filters" id="mediaFilters"><button class="filter active" data-media="">全部类型</button><button class="filter" data-media="text_image">文生图片</button><button class="filter" data-media="reference_image">参考生图片</button><button class="filter" data-media="text_video">文生视频</button><button class="filter" data-media="reference_video">参考生视频</button></div><div class="task-list-options"><label class="page-size-select"><span>每页</span><select id="taskPageSize"><option value="10" selected>10 个任务</option><option value="20">20 个任务</option><option value="50">50 个任务</option></select></label><label class="archive-toggle"><input id="includeArchived" type="checkbox"><span>显示 90 天前已结束任务</span></label></div></div>
         <div class="task-list" id="taskList"></div>
         <div class="pagination" id="taskPagination"></div>
       </section>
 
+      <section class="view" id="view-guide">
+        <div class="utility-bar"><div class="utility-copy"><strong>使用指南</strong><span>从首次运行到批量创作，按主题查找操作方法</span></div></div>
+        <div class="guide-layout">
+          <nav class="panel guide-nav" aria-label="指南目录"><strong>目录</strong><a href="#guide-start">快速入门</a><a href="#guide-assets">导入参考素材</a><a href="#guide-create">图片与视频任务</a><a href="#guide-prompts">批量 Prompt 与 ZIP</a><a href="#guide-tasks">任务与结果</a><a href="#guide-agent">创作助手</a><a href="#guide-faq">常见问题</a></nav>
+          <div class="guide-content">
+            <section class="panel guide-article" id="guide-start"><h2>快速入门</h2><ol><li>启动应用并通过服务地址访问，保持后台服务运行。</li><li>在运行环境配置可用的生成 API Key，并在“系统状态”确认 Key 池可用。</li><li>打开“图片创作”或“视频创作”，输入任务名称和 Prompt，选择模型与参数。</li><li>确认生成数量与参考价格后提交，在“任务中心”查看进度与结果。</li></ol><p>生成请求可能产生费用。参考价格仅供估算，以供应商实际计费为准。</p></section>
+            <section class="panel guide-article" id="guide-assets"><h2>导入参考素材</h2><ol><li>打开“素材库”，点击“选择文件导入”，选择本地图片或视频。</li><li>回到创作页，在模型说明下方点击“参考素材 → 选择素材”，勾选并应用。</li><li>同一批次中的所有 Prompt 共享这组素材；切换模型后请重新检查类型和数量限制。</li></ol><p>素材库支持 PNG、JPG、WebP、MP4、MOV、WebM、M4V。当前参考素材传输限制为每个文件 20 MB；模型和供应商可能有更严格限制。参考输入协议尚未逐模型实测，请先做小批量验证，避免直接提交大批次。</p></section>
+            <section class="panel guide-article" id="guide-create"><h2>创建图片或视频任务</h2><p>每行填写一条 Prompt，重复行会去重。填写任务名称、模型、尺寸，以及视频时长等参数；“每条 Prompt 生成”决定每条生成的数量。可用文件夹选择器设置输出位置，留空使用默认位置。</p><p>点击创建并核对确认框。页面关闭后，只要本地后台服务继续运行，任务仍会执行；关闭服务或电脑则不能继续处理。</p></section>
+            <section class="panel guide-article" id="guide-prompts"><h2>批量 Prompt 与 ZIP</h2><p>创作页“导入 Prompt 文件”支持 TXT、CSV、XLSX、JSONL 和 ZIP。TXT 每行一条；CSV / XLSX 读取名为 prompt 的列；JSONL 每行一个 JSON 对象，例如：</p><pre><code>{"prompt":"一只暹罗猫坐在窗边"}
+{"prompt":"一只暹罗猫在花园散步"}</code></pre><h3>例子：同一张参考图生成两张图</h3><ol><li>准备本地图片 <code>cat.png</code>，到“素材库”选择并导入它。</li><li>在记事本新建 <code>prompts.txt</code>，输入下面两行，以 UTF-8 保存：</li></ol><pre><code>参考图片中的猫，坐在窗边，晨光
+参考图片中的猫，在花园散步，柔和光线</code></pre><ol start="3"><li>右键 <code>prompts.txt</code>：Windows 选择“发送到 → 压缩(zipped)文件夹”（Windows 11 可选择“压缩为 ZIP 文件”）；macOS 选择“压缩”。</li><li>在图片创作页通过“导入 Prompt 文件”选择 ZIP；填写任务名称，选择模型和画布尺寸。</li><li>在模型说明下点击“选择素材”，勾选刚导入的 <code>cat.png</code> 并应用。“每条 Prompt 生成”设为 1，确认预计生成 2 张后提交。</li></ol><p>这两条 Prompt 会共享同一张参考图。ZIP 中即使放入图片，也<strong>不会</strong>自动导入素材库；需要使用素材库单独导入。想让每条 Prompt 对应不同图片，目前需要分批创建任务；ZIP 逐条配对尚未实现。</p><h3>清单格式与限制</h3><p>ZIP 中可包含 <code>jobs.jsonl</code>、<code>prompts.jsonl</code>、<code>prompts.txt</code>、<code>prompts.csv</code> 或 <code>prompts.xlsx</code>。若有多个清单，优先读取 jobs.jsonl。ZIP 最多 2000 个文件、解压后总计不超过 50 MB；仅提取 Prompt 字段，其他映射信息不会生效。</p></section>
+            <section class="panel guide-article" id="guide-tasks"><h2>任务与结果</h2><p>在“任务中心”查看排队、运行、成功及失败状态，打开任务查看详情、预览和输出位置。停止任务会阻止后续排队项；已提交给供应商的请求可能仍会完成并计费。失败项可重试；修改参数重新提交前，请确认参考素材是否仍然保留。</p></section>
+            <section class="panel guide-article" id="guide-agent"><h2>创作助手</h2><p>点击顶部“创作助手”，描述用途、主体、场景、风格、数量和限制。按提示补充需求，确认需求单后生成并审校提示词，再选择应用到创作页或按界面提示提交。需要配置 DeepSeek API Key；对话内容会发送至 DeepSeek。</p></section>
+            <section class="panel guide-article" id="guide-faq"><h2>常见问题</h2><details><summary>为什么没有参考素材入口？</summary><p>确认后台服务已更新，刷新页面并选择支持参考输入的模型；云端模式不提供本地素材库。</p></details><details><summary>为什么素材提交失败？</summary><p>检查文件大小、格式、模型限制及供应商返回的错误。参考输入协议尚未逐模型验证，部分模型可能不接受当前传输方式。</p></details><details><summary>为什么页面没有样式或一直连接？</summary><p>请通过正在运行的服务地址访问，不要直接双击打开 static/index.html；确认后台服务仍在运行。</p></details></section>
+          </div>
+        </div>
+      </section>
       <section class="view" id="view-statistics">
         <div class="utility-bar"><div class="utility-copy"><strong>使用统计</strong><span>基于已有任务记录汇总，不额外记录个人行为数据</span></div><div class="range-switch" id="statsRange"><button class="active" data-days="7">7 天</button><button data-days="30">30 天</button><button data-days="90">90 天</button><button data-days="365">一年</button></div></div>
         <div class="stats-metrics" id="statsMetrics"></div>
@@ -227,7 +245,7 @@
     </div>
     <form id="agentChatForm" class="agent-composer"><label class="field"><span>你的需求或补充</span><textarea id="agentInput" rows="3" maxlength="8000" placeholder="例如：20张超市购物监控图，取货的手与上半身可见，不描述面部" required></textarea></label><div class="agent-actions"><button id="agentNew" class="text-button" type="button">新对话</button><button id="agentStop" class="secondary-button" type="button" hidden>停止处理</button><button id="agentSend" class="primary-button" type="submit">发送需求</button></div></form>
   </aside>
-  <script src="/assets/app.js?v=5.12.1" defer></script>
-  <script src="/assets/creative-agent.js?v=5.12.1" defer></script>
+  <script src="/assets/app.js?v=5.12.2" defer></script>
+  <script src="/assets/creative-agent.js?v=5.12.2" defer></script>
 </body>
 </html>

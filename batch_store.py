@@ -269,6 +269,12 @@ class BatchStore:
         if media_type in {"image", "video"}:
             conditions.append("media_type = ?")
             params.append(media_type)
+        elif media_type in {"text_image", "reference_image", "text_video", "reference_video"}:
+            mode, kind = media_type.split("_", 1)
+            conditions.append("media_type = ?")
+            params.append(kind)
+            reference_exists = "EXISTS (SELECT 1 FROM generation_items gi WHERE gi.batch_id = batches.id AND (COALESCE(gi.input_assets_json, '[]') != '[]' OR COALESCE(gi.references_json, '[]') != '[]'))"
+            conditions.append(reference_exists if mode == "reference" else f"NOT {reference_exists}")
         if not include_archived:
             cutoff = time.time() - max(archive_days, 1) * 86400
             conditions.append(
@@ -288,11 +294,20 @@ class BatchStore:
                 [*params, page_size, (page - 1) * page_size],
             ).fetchall()
         return {
-            "batches": [self._decode(row) for row in rows],
+            "batches": [self._batch_with_reference_flag(row) for row in rows],
             "pagination": {"page": page, "page_size": page_size, "total": total, "pages": pages},
             "archive_days": archive_days,
             "include_archived": include_archived,
         }
+
+    def _batch_with_reference_flag(self, row) -> dict:
+        batch = self._decode(row)
+        with self._connect() as conn:
+            batch["has_references"] = bool(conn.execute(
+                "SELECT 1 FROM generation_items WHERE batch_id=? AND (COALESCE(input_assets_json, '[]') != '[]' OR COALESCE(references_json, '[]') != '[]') LIMIT 1",
+                (batch["id"],),
+            ).fetchone())
+        return batch
 
     def list_batches(self, limit: int = 50, status: str | None = None,
                      media_type: str | None = None) -> list[dict]:

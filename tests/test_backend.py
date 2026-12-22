@@ -50,16 +50,21 @@ class TaskStoreTests(unittest.TestCase):
 
 
 class ImageApiContractTests(unittest.TestCase):
-    def test_reference_data_uris_are_sent_in_image_field(self):
+    def test_reference_is_uploaded_with_same_key_and_sent_as_file_id(self):
+        upload = Mock(status_code=200)
+        upload.json.return_value = {"file_id": "file_reference"}
         response = Mock(status_code=200)
         response.json.return_value = {"task_id": "provider-image"}
-        with patch.object(api_client.requests, "post", return_value=response) as request:
+        with patch.object(api_client.requests, "post", side_effect=[upload, response]) as request:
             result = api_client.submit_task(
                 "secret", "gpt-image-2", "a studio product photo", "1024x1024",
                 references=["data:image/png;base64,AA=="],
             )
         self.assertEqual(result.task_id, "provider-image")
-        self.assertEqual(request.call_args.kwargs["json"]["image"], ["data:image/png;base64,AA=="])
+        self.assertTrue(request.call_args_list[0].args[0].endswith("/v1/files"))
+        self.assertEqual(request.call_args_list[0].kwargs["headers"]["Authorization"], "Bearer secret")
+        self.assertEqual(request.call_args_list[0].kwargs["data"]["file"], "data:image/png;base64,AA==")
+        self.assertEqual(request.call_args_list[1].kwargs["json"]["images"], ["file_reference"])
 
 
 class GenerationServiceTests(unittest.TestCase):

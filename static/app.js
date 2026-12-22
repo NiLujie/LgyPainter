@@ -79,7 +79,7 @@ function switchView(name) {
   if (name === "batch") name = "create";
   $$(".view").forEach(view => view.classList.toggle("active", view.id === `view-${name}`));
   $$(".nav-item").forEach(item => item.classList.toggle("active", item.dataset.view === name));
-  $("#pageTitle").textContent = ({create:"图片创作", video:"视频创作", assets:"素材库", tasks:"任务中心", statistics:"使用统计", system:"系统状态"})[name] || "图片创作";
+  $("#pageTitle").textContent = ({create:"图片创作", video:"视频创作", assets:"素材库", tasks:"任务中心", statistics:"使用统计", system:"系统状态", guide:"使用指南"})[name] || "图片创作";
   location.hash = name;
   $(".sidebar").classList.remove("open");
   if (name === "tasks") loadBatches();
@@ -406,7 +406,7 @@ function renderTasks() {
   }
   root.innerHTML = state.batches.map(batch => {
     const percent = progress(batch);
-    const mediaLabel = batch.media_type === "video" ? "视频" : "图片";
+    const mediaLabel = `${batch.has_references ? "参考生" : "文生"}${batch.media_type === "video" ? "视频" : "图片"}`;
     const details = batch.media_type === "video" && batch.request ? ` · ${batch.request.seconds}秒${batch.request.resolution ? ` · ${batch.request.resolution}` : ""}` : "";
     return `<article class="task-card" data-id="${batch.id}"><div class="task-title"><strong><span class="media-tag media-${batch.media_type}">${mediaLabel}</span>${escapeHtml(batch.title)}</strong><small>${escapeHtml(batch.model)} · ${escapeHtml(batch.size)}${details} · ${formatTime(batch.created_at)}</small></div><div class="task-progress"><p><span>${batch.succeeded} 成功 · ${batch.failed} 失败</span><b>${percent}%</b></p><div class="progress-track"><i style="width:${percent}%"></i></div></div><span class="status-badge status-${batch.status}">${batch.cancel_requested && ['queued','running'].includes(batch.status) ? '停止中 · 等待已提交项' : statusLabel(batch.status)}</span><span class="task-arrow">›</span></article>`;
   }).join("");
@@ -873,6 +873,7 @@ async function importPromptFile(file, target, updateEstimate) {
 
 function bindEvents() {
   $$(".nav-item").forEach(item => item.addEventListener("click", () => switchView(item.dataset.view)));
+  $$(".guide-nav a").forEach(link => link.addEventListener("click", event => { event.preventDefault(); document.getElementById(link.getAttribute("href").slice(1))?.scrollIntoView({behavior:"smooth"}); }));
   $$('[data-go]').forEach(item => item.addEventListener("click", () => switchView(item.dataset.go)));
   $("#mobileMenu").addEventListener("click", () => $(".sidebar").classList.toggle("open"));
   $("#refreshButton").addEventListener("click", event => refreshWithFeedback(event.currentTarget, [loadStatus(), loadBatches()], "任务与系统状态已刷新"));
