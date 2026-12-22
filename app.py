@@ -105,6 +105,12 @@ def _require_task_title(title: str) -> str:
     return title
 
 
+class PromptRow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    prompt: str = Field(min_length=1, max_length=20000)
+    images: list[str] = Field(default_factory=list, max_length=64)
+
+
 class BatchCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -118,6 +124,7 @@ class BatchCreate(BaseModel):
     count_per_prompt: int = Field(default=1, ge=1, le=1000)
     output_root: str = Field(default="", max_length=1024)
     input_assets: list[AssetReference] = Field(default_factory=list, max_length=64)
+    rows: list[PromptRow] = Field(default_factory=list, max_length=1000)
 
     @model_validator(mode="after")
     def validate_model_and_content(self):
@@ -129,7 +136,7 @@ class BatchCreate(BaseModel):
         model_resolutions = IMAGE_MODELS[self.model].get("resolutions", [])
         if self.resolution and self.resolution not in model_resolutions:
             raise ValueError("该图片模型不支持所选分辨率")
-        if self.kind == "prompt_batch" and not self.prompts:
+        if self.kind == "prompt_batch" and not self.prompts and not self.rows:
             raise ValueError("批量 Prompt 不能为空")
         if self.kind != "prompt_batch" and not self.prompt.strip():
             raise ValueError("Prompt 不能为空")
@@ -151,11 +158,12 @@ class VideoBatchCreate(BaseModel):
     generate_audio: bool | None = None
     output_root: str = Field(default="", max_length=1024)
     input_assets: list[AssetReference] = Field(default_factory=list, max_length=64)
+    rows: list[PromptRow] = Field(default_factory=list, max_length=100)
 
     @model_validator(mode="after")
     def validate_content(self):
         _require_task_title(self.title)
-        if not self.prompt.strip() and not any(value.strip() for value in self.prompts):
+        if not self.prompt.strip() and not any(value.strip() for value in self.prompts) and not self.rows:
             raise ValueError("视频 Prompt 不能为空")
         return self
 
@@ -242,23 +250,34 @@ def _build_items(payload: BatchCreate) -> list[dict]:
     options = {"size": payload.size, "resolution": payload.resolution}
     input_assets = _validate_input_assets(payload.input_assets, model=payload.model, media_type="image")
 
-    def item_for(prompt: str) -> dict:
+    def item_for(prompt: str, refs: list[dict]) -> dict:
         job = build_generation_job(
             media_type="image", model=payload.model, prompt=prompt,
             parameters=options, output={"count": 1},
-            input_assets=[AssetReference.model_validate(reference) for reference in input_assets],
+            input_assets=[AssetReference.model_validate(reference) for reference in refs],
         )
         return {
             "job_id": job["job_id"], "job": job, "prompt": prompt,
-            "options": options, "input_assets": input_assets,
+            "options": options, "input_assets": refs,
         }
 
-    if payload.kind == "prompt_batch":
+    if payload.rows:
+        if payload.input_assets:
+            raise HTTPException(status_code=400, detail="逐条素材与共享素材不能同时使用")
+        seen_rows = set()
+        for row in payload.rows:
+            identity = (row.prompt.strip(), tuple(row.images))
+            if identity in seen_rows:
+                continue
+            seen_rows.add(identity)
+            refs = _validate_input_assets([AssetReference(asset_id=asset_id, kind="image") for asset_id in row.images], model=payload.model, media_type="image")
+            items.extend(item_for(row.prompt.strip(), refs) for _ in range(payload.count_per_prompt))
+    elif payload.kind == "prompt_batch":
         prompts = list(dict.fromkeys(prompt.strip() for prompt in payload.prompts if prompt.strip()))
         for prompt in prompts:
-            items.extend(item_for(prompt) for _ in range(payload.count_per_prompt))
+            items.extend(item_for(prompt, input_assets) for _ in range(payload.count_per_prompt))
     else:
-        items = [item_for(payload.prompt.strip()) for _ in range(payload.count_per_prompt)]
+        items = [item_for(payload.prompt.strip(), input_assets) for _ in range(payload.count_per_prompt)]
 
     if not items:
         raise HTTPException(status_code=400, detail="没有可生成的任务")
@@ -271,8 +290,10 @@ def _build_items(payload: BatchCreate) -> list[dict]:
 
 
 def _build_video_items(payload: VideoBatchCreate) -> tuple[list[dict], dict]:
-    prompts = list(dict.fromkeys(
-        value.strip() for value in payload.prompts if value.strip()))
+    prompts = list(dict.fromkeys(value.strip() for value in payload.prompts if value.strip()))
+    if payload.rows:
+        unique_rows = list({(row.prompt.strip(), tuple(row.images)): row for row in reversed(payload.rows)}.values())[::-1]
+        prompts = [row.prompt.strip() for row in unique_rows]
     if not prompts:
         prompts = [payload.prompt.strip()]
     options = {
@@ -289,16 +310,19 @@ def _build_video_items(payload: VideoBatchCreate) -> tuple[list[dict], dict]:
     )
     options["size"] = validated["size"]
     items = []
-    for prompt in prompts:
+    if payload.rows and payload.input_assets:
+        raise HTTPException(status_code=400, detail="逐条素材与共享素材不能同时使用")
+    for index, prompt in enumerate(prompts):
+        refs = _validate_input_assets([AssetReference(asset_id=asset_id, kind="image") for asset_id in unique_rows[index].images], model=payload.model, media_type="video") if payload.rows else input_assets
         for _ in range(payload.count_per_prompt):
             job = build_generation_job(
                 media_type="video", model=payload.model, prompt=prompt,
                 parameters=options, output={"count": 1},
-                input_assets=[AssetReference.model_validate(reference) for reference in input_assets],
+                input_assets=[AssetReference.model_validate(reference) for reference in refs],
             )
             items.append({
                 "job_id": job["job_id"], "job": job, "prompt": prompt,
-                "options": options, "input_assets": input_assets,
+                "options": options, "input_assets": refs,
             })
     if len(items) > MAX_VIDEOS_PER_BATCH:
         raise HTTPException(
@@ -622,6 +646,12 @@ def create_batch(payload: BatchCreate):
     return store.get_batch(real_id)
 
 
+@app.post("/api/batches/validate", dependencies=[Depends(require_access)])
+def validate_batch(payload: BatchCreate):
+    items = _build_items(payload)
+    return {"total": len(items), "items": [{"prompt": item["prompt"], "input_assets": item["input_assets"]} for item in items]}
+
+
 @app.post("/api/video-batches", dependencies=[Depends(require_access)])
 def create_video_batch(payload: VideoBatchCreate):
     try:
@@ -640,6 +670,15 @@ def create_video_batch(payload: VideoBatchCreate):
     store.set_output_dir(real_id, _create_output_directory(output_root, task_name, real_id))
     manager.submit(real_id)
     return store.get_batch(real_id)
+
+
+@app.post("/api/video-batches/validate", dependencies=[Depends(require_access)])
+def validate_video_batch(payload: VideoBatchCreate):
+    try:
+        items, _ = _build_video_items(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"total": len(items), "items": [{"prompt": item["prompt"], "input_assets": item["input_assets"]} for item in items]}
 
 
 @app.get("/api/batches", dependencies=[Depends(require_access)])

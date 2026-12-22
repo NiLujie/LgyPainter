@@ -121,9 +121,19 @@ def parse_prompt_archive(file_path: str) -> list[str]:
             candidates.sort(key=lambda member: (Path(member.filename).name.lower() != "jobs.jsonl", member.filename.lower()))
             manifest = candidates[0]
             suffix = Path(manifest.filename).suffix.lower()
+            content = archive.read(manifest)
+            if suffix == ".jsonl":
+                for line in content.decode("utf-8-sig").splitlines():
+                    if line.strip():
+                        try:
+                            row = json.loads(line)
+                        except json.JSONDecodeError as exc:
+                            raise ValueError("ZIP 中的 JSONL 格式无效") from exc
+                        if isinstance(row, dict) and "images" in row:
+                            raise ValueError("ZIP 暂不支持逐条素材映射，请直接导入 JSONL 文件")
             with tempfile.TemporaryDirectory() as temporary:
                 destination = Path(temporary) / f"prompts{suffix}"
-                destination.write_bytes(archive.read(manifest))
+                destination.write_bytes(content)
                 return parse_prompt_file(str(destination))
     except zipfile.BadZipFile as exc:
         raise ValueError("ZIP 文件损坏或不是有效压缩包") from exc

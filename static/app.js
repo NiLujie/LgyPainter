@@ -21,6 +21,7 @@ const state = {
   assetPreviewUrl: null,
   referenceSelections: {image: [], video: []},
   referencePickerMedia: null,
+  rowPages: {image: 0, video: 0},
 };
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -136,7 +137,7 @@ function renderAssets() {
       <img data-asset-thumbnail="${escapeHtml(asset.id)}" alt="${escapeHtml(asset.filename)}">
       <span>${asset.kind === "video" ? "▶ 视频" : "图片"}</span>
     </button>
-    <div class="asset-info"><strong title="${escapeHtml(asset.filename)}">${escapeHtml(asset.filename)}</strong><small>${escapeHtml(assetFileLabel(asset))}</small>
+    <div class="asset-info"><strong title="${escapeHtml(asset.filename)}">${escapeHtml(asset.filename)}</strong><small>${escapeHtml(assetFileLabel(asset))}</small><small title="素材 ID">${escapeHtml(asset.id)}</small><button class="text-button" type="button" data-copy-asset-id="${escapeHtml(asset.id)}">复制素材 ID</button>
       ${asset.tags?.length ? `<div class="asset-tags">${asset.tags.map(tag => `<i>${escapeHtml(tag)}</i>`).join("")}</div>` : ""}
       <div class="asset-actions"><button class="text-button" type="button" data-asset-tags="${escapeHtml(asset.id)}">标签</button><button class="text-button danger-text" type="button" data-asset-delete="${escapeHtml(asset.id)}">删除</button></div>
     </div></article>`).join("");
@@ -145,6 +146,7 @@ function renderAssets() {
     catch { image.closest(".asset-thumb").classList.add("asset-thumb-missing"); }
   });
   root.querySelectorAll("[data-asset-preview]").forEach(button => button.addEventListener("click", () => openAssetPreview(button.dataset.assetPreview)));
+  root.querySelectorAll("[data-copy-asset-id]").forEach(button => button.addEventListener("click", () => copyText(button.dataset.copyAssetId, "素材 ID 已复制")));
   root.querySelectorAll("[data-asset-tags]").forEach(button => button.addEventListener("click", () => editAssetTags(button.dataset.assetTags)));
   root.querySelectorAll("[data-asset-delete]").forEach(button => button.addEventListener("click", () => deleteAsset(button.dataset.assetDelete)));
   renderPagination($("#assetPagination"), pagination, page => { state.assetPage = page; loadAssets(); });
@@ -224,50 +226,56 @@ function referenceInputAssets(media) {
 function renderReferenceControl(media) {
   const root = $(`#${media}ReferenceControl`);
   if (!root || !state.config) return;
+  root.hidden = $(`#${media}Mode`).value !== "reference";
   const rules = referenceRules(media);
-  const supported = Object.entries(rules).filter(([, rule]) => rule?.status && rule.status !== "unsupported");
+  const supported = Object.entries(rules).filter(([kind, rule]) => ["images", "videos", "audios"].includes(kind) && rule?.status && rule.status !== "unsupported");
   const selected = state.referenceSelections[media];
   if (!supported.length) { root.innerHTML = ""; return; }
   const limits = supported.map(([kind, rule]) => `${referenceLabel(kind)}${rule.max_items ? `最多 ${rule.max_items} 个` : ""}`).join("；");
   root.innerHTML = `<div class="reference-head"><span>参考素材 <button class="tooltip-trigger" type="button" data-tooltip="从本地素材库选择。每个批次的所有 Prompt 共享同一组参考素材；素材文件仅在提交时读取，不写入任务记录。">i</button></span><button class="text-button" type="button" data-reference-picker="${media}">${selected.length ? "编辑" : "选择素材"}</button></div><small>${escapeHtml(limits)}</small>${selected.length ? `<div class="reference-chips">${selected.map(asset => `<button type="button" data-reference-remove="${media}:${escapeHtml(asset.id)}">${asset.kind === "video" ? "▶" : "▦"} ${escapeHtml(asset.filename)} ×</button>`).join("")}</div>` : ""}`;
   root.querySelector("[data-reference-picker]")?.addEventListener("click", () => openReferencePicker(media));
   root.querySelectorAll("[data-reference-remove]").forEach(button => button.addEventListener("click", () => {
-    const [, assetId] = button.dataset.referenceRemove.split(":");
+    const assetId = button.dataset.referenceRemove.slice(media.length + 1);
     state.referenceSelections[media] = state.referenceSelections[media].filter(asset => asset.id !== assetId);
     renderReferenceControl(media);
   }));
 }
 
-async function openReferencePicker(media) {
+async function openReferencePicker(media, initial = state.referenceSelections[media], onApply = null) {
   state.referencePickerMedia = media;
+  state.picker = {media, selected:[...initial], page:1, query:"", onApply};
   const modal = $("#referencePickerModal");
   $("#referencePickerTitle").textContent = media === "image" ? "选择图片参考素材" : "选择视频参考素材";
   $("#referencePickerHint").textContent = "加载本地素材中…";
   $("#referencePickerList").innerHTML = "";
   modal.classList.add("open"); modal.setAttribute("aria-hidden", "false");
-  try {
-    const result = await api("/api/assets?page=1&page_size=100");
-    const rules = referenceRules(media);
-    const allowedKinds = new Set(Object.entries(rules).filter(([, rule]) => rule?.status && rule.status !== "unsupported").map(([kind]) => kind.slice(0, -1)));
-    const assets = (result.items || []).filter(asset => allowedKinds.has(asset.kind));
-    $("#referencePickerHint").textContent = assets.length ? "勾选后应用到本次批量任务。" : "没有与当前模型兼容的本地素材，请先到素材库导入。";
-    const selected = new Set(state.referenceSelections[media].map(asset => asset.id));
-    $("#referencePickerList").innerHTML = assets.map(asset => `<label class="reference-option"><input type="checkbox" value="${escapeHtml(asset.id)}" ${selected.has(asset.id) ? "checked" : ""}><span><strong>${escapeHtml(asset.filename)}</strong><small>${escapeHtml(assetFileLabel(asset))}</small></span></label>`).join("");
-    $("#referencePickerApply").onclick = () => applyReferenceSelection(media, assets, rules);
-  } catch (error) { $("#referencePickerHint").textContent = error.message; }
+  $("#referencePickerSearch").value = "";
+  $("#referencePickerSearch").oninput = event => { clearTimeout(state.pickerTimer); state.pickerTimer = setTimeout(() => { if (state.picker) { state.picker.query = event.target.value.trim(); state.picker.page = 1; renderReferencePicker(); } }, 250); };
+  $("#referencePickerApply").onclick = () => {
+    const picker = state.picker, rule = referenceRules(media).images || {};
+    if (rule.status === "unsupported" || (rule.max_items && picker.selected.length > rule.max_items)) { toast("所选模型不支持这些参考图或数量超限", "error"); return; }
+    if (picker.onApply) picker.onApply([...picker.selected]); else { state.referenceSelections[media] = [...picker.selected]; renderReferenceControl(media); }
+    closeReferencePicker();
+  };
+  await renderReferencePicker();
 }
 
-function closeReferencePicker() { $("#referencePickerModal").classList.remove("open"); $("#referencePickerModal").setAttribute("aria-hidden", "true"); state.referencePickerMedia = null; }
+function closeReferencePicker() { $("#referencePickerModal").classList.remove("open"); $("#referencePickerModal").setAttribute("aria-hidden", "true"); state.referencePickerMedia = null; state.picker = null; }
 
-function applyReferenceSelection(media, assets, rules) {
-  const checked = new Set($$("#referencePickerList input:checked").map(input => input.value));
-  const next = assets.filter(asset => checked.has(asset.id));
-  for (const [kind, rule] of Object.entries(rules)) {
-    const count = next.filter(asset => asset.kind === kind.slice(0, -1)).length;
-    if (rule.max_items && count > rule.max_items) { toast(`${referenceLabel(kind)}最多选择 ${rule.max_items} 个`, "error"); return; }
-  }
-  state.referenceSelections[media] = next;
-  closeReferencePicker(); renderReferenceControl(media);
+async function renderReferencePicker() {
+  const picker = state.picker; if (!picker) return;
+  try {
+    const params = new URLSearchParams({kind:"image", page:String(picker.page), page_size:"40", query:picker.query});
+    const result = await api(`/api/assets?${params}`); if (state.picker !== picker) return;
+    $("#referencePickerHint").textContent = `已选择 ${picker.selected.length} 张；按选择顺序排列，可调整顺序。`;
+    $("#referencePickerSelected").innerHTML = picker.selected.map((asset, i) => `<div class="reference-option"><strong>${i + 1}. ${escapeHtml(asset.filename || asset.id)}</strong><button type="button" data-picker-move="${i}" data-dir="-1" ${i === 0 ? "disabled" : ""}>↑</button><button type="button" data-picker-move="${i}" data-dir="1" ${i === picker.selected.length - 1 ? "disabled" : ""}>↓</button><button type="button" data-picker-remove="${i}">移除</button><button type="button" data-picker-preview="${escapeHtml(asset.id)}">预览</button></div>`).join("");
+    $("#referencePickerList").innerHTML = result.items.map(asset => `<label class="reference-option"><input type="checkbox" data-picker-id="${escapeHtml(asset.id)}" ${picker.selected.some(item => item.id === asset.id) ? "checked" : ""}><span><strong>${escapeHtml(asset.filename)}</strong><small>${escapeHtml(assetFileLabel(asset))}</small></span></label>`).join("");
+    $$("[data-picker-id]", $("#referencePickerList")).forEach(input => input.onchange = () => { const asset = result.items.find(item => item.id === input.dataset.pickerId); picker.selected = picker.selected.filter(item => item.id !== asset.id); if (input.checked) picker.selected.push(asset); renderReferencePicker(); });
+    $$("[data-picker-move]", $("#referencePickerSelected")).forEach(button => button.onclick = () => { const i = Number(button.dataset.pickerMove), j = i + Number(button.dataset.dir); [picker.selected[i], picker.selected[j]] = [picker.selected[j], picker.selected[i]]; renderReferencePicker(); });
+    $$("[data-picker-remove]", $("#referencePickerSelected")).forEach(button => button.onclick = () => { picker.selected.splice(Number(button.dataset.pickerRemove), 1); renderReferencePicker(); });
+    $$("[data-picker-preview]", $("#referencePickerSelected")).forEach(button => button.onclick = async () => { try { const url = await assetBlobUrl(button.dataset.pickerPreview, "file"); if (state.assetPreviewUrl) URL.revokeObjectURL(state.assetPreviewUrl); state.assetPreviewUrl = url; $("#previewContent").innerHTML = `<img src="${url}" alt="参考图预览">`; $("#previewModal").classList.add("open"); } catch (error) { toast(error.message, "error"); } });
+    renderPagination($("#referencePickerPagination"), result.pagination, page => { picker.page = page; renderReferencePicker(); });
+  } catch (error) { $("#referencePickerHint").textContent = error.message; }
 }
 
 function fillVideoModels() {
@@ -631,14 +639,58 @@ function itemCard(item, mediaType = "image", batchId = "") {
   return `<article class="item-card">${media}<div class="item-info"><p>${escapeHtml(item.prompt)}</p><div class="item-meta"><small>#${item.position} · ${statusLabel(item.status)}${item.key_id ? ` · ${escapeHtml(item.key_id)}` : ""}</small>${copy}</div></div></article>`;
 }
 
+function parsePromptRows(value) {
+  const lines = value.split(/\r\n|\r|\n/).map(line => line.trim()).filter(Boolean);
+  if (!lines.length) return {prompts:[], rows:[]};
+  if (!lines[0].startsWith("{")) return {prompts:[...new Set(lines)], rows:[]};
+  const rows = lines.map((line, index) => {
+    let row;
+    try { row = JSON.parse(line); } catch { throw new Error(`第 ${index + 1} 行不是有效 JSON`); }
+    if (typeof row.prompt !== "string" || !row.prompt.trim() || (row.images !== undefined && (!Array.isArray(row.images) || row.images.some(id => typeof id !== "string")))) throw new Error(`第 ${index + 1} 行需要 prompt 字符串和 images 字符串数组`);
+    if (Object.keys(row).some(key => !["prompt", "images"].includes(key))) throw new Error(`第 ${index + 1} 行包含不支持的字段`);
+    return {prompt:row.prompt.trim(), images:row.images || []};
+  });
+  const uniqueRows = [...new Map(rows.map(row => [JSON.stringify([row.prompt, row.images]), row])).values()];
+  return {prompts:uniqueRows.map(row => row.prompt), rows:uniqueRows};
+}
+
+function rowInput(media) { return $(media === "image" ? "#batchPrompts" : "#videoPrompts"); }
+function writeRows(media, rows) {
+  rowInput(media).value = rows.map(row => JSON.stringify(row)).join("\n");
+  (media === "image" ? updateImageEstimate : updateVideoEstimate)();
+}
+function renderBatchRows(media) {
+  const root = $(`#${media}Rows`);
+  let parsed; try { parsed = parsePromptRows(rowInput(media).value); } catch { root.innerHTML = ""; return; }
+  const rawCount = rowInput(media).value.split(/\r\n|\r|\n/).filter(line => line.trim()).length;
+  const rows = parsed.rows.length ? parsed.rows : parsed.prompts.map(prompt => ({prompt, images:[]}));
+  if (!rows.length) { root.innerHTML = ""; return; }
+  const pageSize = 20, pages = Math.ceil(rows.length / pageSize);
+  const page = state.rowPages[media] = Math.min(state.rowPages[media], pages - 1);
+  root.innerHTML = `<p class="field-hint">输入 ${rawCount} 行，去重后 ${rows.length} 条 · 第 ${page + 1}/${pages} 页</p><button type="button" class="text-button" data-row-apply-all>选择图片并应用到全部任务</button>${rows.slice(page * pageSize, (page + 1) * pageSize).map((row, offset) => `<div class="batch-row"><span>${page * pageSize + offset + 1}</span><input data-row-prompt="${page * pageSize + offset}" value="${escapeHtml(row.prompt)}" aria-label="提示词"><div><small>${row.images.length ? row.images.map(escapeHtml).join(" → ") : "无参考图"}</small><button type="button" class="text-button" data-row-select="${page * pageSize + offset}">选择或排序参考图</button></div></div>`).join("")}<div><button type="button" class="text-button" data-row-page="-1" ${page === 0 ? "disabled" : ""}>上一页</button><button type="button" class="text-button" data-row-page="1" ${page >= pages - 1 ? "disabled" : ""}>下一页</button></div>`;
+  root.querySelectorAll("[data-row-prompt]").forEach(input => input.addEventListener("change", () => { rows[Number(input.dataset.rowPrompt)].prompt = input.value; writeRows(media, rows); }));
+  root.querySelectorAll("[data-row-page]").forEach(button => button.addEventListener("click", () => { state.rowPages[media] += Number(button.dataset.rowPage); renderBatchRows(media); }));
+  root.querySelectorAll("[data-row-select]").forEach(button => button.addEventListener("click", async () => {
+    const index = Number(button.dataset.rowSelect);
+    if ($(`#${media}Mode`).value !== "reference") { toast("请先切换到参考图模式", "error"); return; }
+    try { const initial = await Promise.all(rows[index].images.map(id => api(`/api/assets/${encodeURIComponent(id)}`))); await openReferencePicker(media, initial, selected => { rows[index].images = selected.map(asset => asset.id); writeRows(media, rows); }); }
+    catch (error) { toast(error.message, "error"); }
+  }));
+  root.querySelector("[data-row-apply-all]").onclick = async () => {
+    if ($(`#${media}Mode`).value !== "reference") { toast("请先切换到参考图模式", "error"); return; }
+    await openReferencePicker(media, [], selected => { if (selected.length && window.confirm(`将所选 ${selected.length} 张图片覆盖应用到全部 ${rows.length} 条任务？`)) { rows.forEach(row => { row.images = selected.map(asset => asset.id); }); writeRows(media, rows); } });
+  };
+}
+
 function videoPrompts() {
-  return [...new Set($("#videoPrompts").value.split("\n").map(value => value.trim()).filter(Boolean))];
+  return parsePromptRows($("#videoPrompts").value).prompts;
 }
 
 function updateVideoEstimate() {
-  const prompts = videoPrompts();
+  let prompts; try { prompts = videoPrompts(); } catch { $("#videoPromptSummary").textContent = "JSONL 格式错误"; $("#videoEstimate").textContent = "—"; return; }
   $("#videoEstimate").textContent = prompts.length * Number($("#videoCount").value || 0);
   $("#videoPromptSummary").textContent = `${prompts.length} 条`;
+  renderBatchRows("video");
 }
 
 async function submitVideo(event) {
@@ -646,7 +698,7 @@ async function submitVideo(event) {
   const button = event.currentTarget.querySelector("button[type=submit]");
   try {
     const capability = state.config.video_models[$("#videoModel").value];
-    const prompts = videoPrompts();
+    const {prompts, rows} = parsePromptRows($("#videoPrompts").value);
     const payload = {
       title:$("#videoTitle").value.trim(), model:$("#videoModel").value,
       prompt:"", prompts,
@@ -654,17 +706,21 @@ async function submitVideo(event) {
       size:$("#videoSize").value, resolution:$("#videoResolution").value || "",
       fps: Number($("#videoFps")?.value) || null,
       output_root:$("#videoOutputRoot").value.trim(),
-      input_assets:referenceInputAssets("video"),
+      input_assets:$("#videoMode").value === "reference" && !rows.length ? referenceInputAssets("video") : [],
+      rows:$("#videoMode").value === "text" ? rows.map(row => ({...row, images:[]})) : rows,
     };
     if (capability.supports_generate_audio) {
       payload.generate_audio = $("#videoGenerateAudio").checked;
     }
     if (!payload.title) { $("#videoTitle").focus(); throw new Error("请填写任务名称"); }
     if (!prompts.length) { $("#videoPrompts").focus(); throw new Error("请至少填写一条视频 Prompt"); }
+    if ($("#videoMode").value === "text" && rows.some(row => row.images.length)) throw new Error("当前行含参考图，切换到参考图模式后提交；文生模式不会删除已绑定素材");
+    if ($("#videoMode").value === "reference" && (rows.length ? rows.some(row => !row.images.length) : !payload.input_assets.length)) throw new Error("参考图模式下每条任务都需要参考图");
+    const validated = await api("/api/video-batches/validate", {method:"POST", body:JSON.stringify(payload)});
     const confirmed = await confirmCreation({
       media:"视频", title:payload.title, promptCount:prompts.length, total:prompts.length * payload.count_per_prompt,
       model:capability.label, settings:`${payload.seconds} 秒 · ${payload.size}${payload.resolution ? ` · ${payload.resolution}` : ""}`,
-      price:capability.price,
+      price:capability.price, items:validated.items,
     });
     if (!confirmed) return;
     setButtonLoading(button, true, "正在创建视频任务…");
@@ -767,20 +823,21 @@ async function reuseBatch(batch) {
 }
 
 function imagePrompts() {
-  return [...new Set($("#batchPrompts").value.split("\n").map(line => line.trim()).filter(Boolean))];
+  return parsePromptRows($("#batchPrompts").value).prompts;
 }
 
 function updateImageEstimate() {
-  const prompts = imagePrompts();
+  let prompts; try { prompts = imagePrompts(); } catch { $("#imagePromptSummary").textContent = "JSONL 格式错误"; $("#imageEstimate").textContent = "—"; return; }
   $("#imageEstimate").textContent = prompts.length * Number($("#quickCount").value || 0);
   $("#imagePromptSummary").textContent = `${prompts.length} 条`;
+  renderBatchRows("image");
 }
 
 async function submitImage(event) {
   event.preventDefault();
   const button = event.currentTarget.querySelector("button[type=submit]");
   try {
-    const prompts = imagePrompts();
+    const {prompts, rows} = parsePromptRows($("#batchPrompts").value);
     const payload = {
       kind:"prompt_batch",
       title:$("#imageTitle").value.trim(), model:$("#quickModel").value,
@@ -789,14 +846,18 @@ async function submitImage(event) {
       prompt:"", prompts,
       count_per_prompt:Number($("#quickCount").value),
       output_root:$("#imageOutputRoot").value.trim(),
-      input_assets:referenceInputAssets("image"),
+      input_assets:$("#imageMode").value === "reference" && !rows.length ? referenceInputAssets("image") : [],
+      rows:$("#imageMode").value === "text" ? rows.map(row => ({...row, images:[]})) : rows,
     };
     if (!payload.title) { $("#imageTitle").focus(); throw new Error("请填写任务名称"); }
     if (!prompts.length) { $("#batchPrompts").focus(); throw new Error("请至少填写一条图片 Prompt"); }
+    if ($("#imageMode").value === "text" && rows.some(row => row.images.length)) throw new Error("当前行含参考图，切换到参考图模式后提交；文生模式不会删除已绑定素材");
+    if ($("#imageMode").value === "reference" && (rows.length ? rows.some(row => !row.images.length) : !payload.input_assets.length)) throw new Error("参考图模式下每条任务都需要参考图");
+    const validated = await api("/api/batches/validate", {method:"POST", body:JSON.stringify(payload)});
     const model = state.config.image_models[payload.model];
     const confirmed = await confirmCreation({
       media:"图片", title:payload.title, promptCount:prompts.length, total:prompts.length * payload.count_per_prompt,
-      model:model?.label || payload.model, settings:[payload.size, payload.resolution].filter(Boolean).join(" · "), price:model?.price,
+      model:model?.label || payload.model, settings:[payload.size, payload.resolution].filter(Boolean).join(" · "), price:model?.price, items:validated.items,
     });
     if (!confirmed) return;
     setButtonLoading(button, true, "正在创建任务…");
@@ -807,13 +868,14 @@ async function submitImage(event) {
   finally { setButtonLoading(button, false); }
 }
 
-function confirmCreation({media, title, promptCount, total, model, settings, price}) {
+function confirmCreation({media, title, promptCount, total, model, settings, price, items = []}) {
   $("#createConfirmTitle").textContent = `确认创建${media}任务`;
   $("#createConfirmSummary").textContent = `“${title}” 将创建 ${total} 个${media}生成项。`;
   $("#createConfirmDetails").innerHTML = [
     ["模型", model], ["参数", settings], ["Prompt", `${promptCount} 条`], ["累计生成", `${total} 个${media}`],
     ...(price ? [["参考价格", price]] : []),
   ].map(([label, value]) => `<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join("");
+  $("#createConfirmDetails").insertAdjacentHTML("beforeend", `<details><summary>查看全部 ${items.length} 个任务与素材</summary><div class="confirm-item-list">${items.map((item, i) => `<p>${i + 1}. ${escapeHtml(item.prompt)}<br><small>${item.input_assets.length ? item.input_assets.map(ref => escapeHtml(ref.asset_id)).join(" → ") : "无参考素材"}</small></p>`).join("")}</div></details>`);
   const modal = $("#createConfirmModal"); modal.classList.add("open"); modal.setAttribute("aria-hidden", "false");
   return new Promise(resolve => {
     const finish = value => { modal.classList.remove("open"); modal.setAttribute("aria-hidden", "true"); resolve(value); };
@@ -866,6 +928,9 @@ async function refreshWithFeedback(button, requests, message) {
 }
 
 async function importPromptFile(file, target, updateEstimate) {
+  if (file.name.toLowerCase().endsWith(".jsonl")) {
+    try { const content = await file.text(); parsePromptRows(content); $(target).value = content; updateEstimate(); toast("JSONL 已导入，请确认每行素材 ID", "success"); } catch (error) { toast(error.message, "error"); } return;
+  }
   const form = new FormData(); form.append("file", file);
   try { const result = await api("/api/uploads/prompts", {method:"POST", body:form}); $(target).value = result.prompts.join("\n"); updateEstimate(); toast(`已导入 ${result.count} 条 Prompt`, "success"); }
   catch (error) { toast(error.message, "error"); }
@@ -890,6 +955,7 @@ function bindEvents() {
   window.addEventListener("scroll", () => $("#backToTop").classList.toggle("visible", window.scrollY > 420));
   $("#imageForm").addEventListener("submit", submitImage);
   $("#videoForm").addEventListener("submit", submitVideo);
+  for (const media of ["image", "video"]) $(`#${media}Mode`).addEventListener("change", () => renderReferenceControl(media));
   $("#videoPrompts").addEventListener("input", updateVideoEstimate); $("#videoCount").addEventListener("input", updateVideoEstimate);
   $("#batchPrompts").addEventListener("input", updateImageEstimate); $("#quickCount").addEventListener("input", updateImageEstimate);
   $("#promptFile").addEventListener("change", event => event.target.files[0] && importPromptFile(event.target.files[0], "#batchPrompts", updateImageEstimate));

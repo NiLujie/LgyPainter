@@ -8,8 +8,8 @@
   <link rel="icon" type="image/png" href="/assets/logo-goose.png">
   <link rel="apple-touch-icon" href="/assets/logo-goose.png">
   <meta name="color-scheme" content="light dark">
-  <link rel="stylesheet" href="/assets/styles.css?v=5.12.2">
-  <link rel="stylesheet" href="/assets/creative-agent.css?v=5.12.2">
+  <link rel="stylesheet" href="/assets/styles.css?v=5.12.3">
+  <link rel="stylesheet" href="/assets/creative-agent.css?v=5.12.3">
 </head>
 <body>
   <div class="ambient ambient-one"></div>
@@ -55,11 +55,13 @@
           <div class="utility-count"><strong id="imageEstimate">1</strong><span>预计生成</span></div>
         </div>
         <form class="panel video-form" id="imageForm">
+          <label class="field"><span>创作方式</span><select id="imageMode"><option value="text">文生图片</option><option value="reference">参考图生图片</option></select></label>
           <div class="video-layout">
             <div>
               <div class="panel-head"><div><span class="step">01</span><h3>描述你的画面</h3></div><span class="muted" id="imagePromptSummary">必填</span></div>
-              <label class="field prompt-field"><span>图片 Prompt（每行一条）</span><textarea id="batchPrompts" rows="12" placeholder="每行一条图片 Prompt；只填一行即单条生成，自动去空和去重……"></textarea></label>
+              <label class="field prompt-field"><span>图片 Prompt（每行一条，也可输入 JSONL）</span><textarea id="batchPrompts" rows="12" placeholder="每行一条图片 Prompt；支持 JSONL 逐条指定素材 ID"></textarea></label>
               <label class="compact-upload"><input id="promptFile" type="file" accept=".txt,.csv,.xlsx,.jsonl,.zip" hidden><span>⇧</span><div><strong>导入 Prompt 文件</strong><small>TXT / CSV / XLSX / JSONL / ZIP</small></div></label>
+              <div id="imageRows" class="batch-rows"></div>
             </div>
             <div class="video-settings">
               <div class="panel-head"><div><span class="step warm">02</span><h3>设置图片</h3></div></div>
@@ -102,11 +104,13 @@
           <div class="utility-count"><strong id="videoEstimate">1</strong><span>预计生成</span></div>
         </div>
         <form class="panel video-form" id="videoForm">
+          <label class="field"><span>创作方式</span><select id="videoMode"><option value="text">文生视频</option><option value="reference">参考图生视频</option></select></label>
           <div class="video-layout">
             <div class="video-main-fields">
               <div class="panel-head"><div><span class="step">01</span><h3>描述动态画面</h3></div><span class="muted" id="videoPromptSummary">0 条</span></div>
-              <label class="field prompt-field"><span>视频 Prompt（每行一条）</span><textarea id="videoPrompts" rows="12" placeholder="每行一条视频 Prompt；只填一行即单条生成，自动去空和去重……"></textarea></label>
+              <label class="field prompt-field"><span>视频 Prompt（每行一条，也可输入 JSONL）</span><textarea id="videoPrompts" rows="12" placeholder="每行一条视频 Prompt；支持 JSONL 逐条指定素材 ID"></textarea></label>
               <label class="compact-upload"><input id="videoPromptFile" type="file" accept=".txt,.csv,.xlsx,.jsonl,.zip" hidden><span>⇧</span><div><strong>导入 Prompt 文件</strong><small>TXT / CSV / XLSX / JSONL / ZIP</small></div></label>
+              <div id="videoRows" class="batch-rows"></div>
             </div>
 
             <div class="video-settings">
@@ -148,10 +152,15 @@
           <div class="guide-content">
             <section class="panel guide-article" id="guide-start"><h2>快速入门</h2><ol><li>启动应用并通过服务地址访问，保持后台服务运行。</li><li>在运行环境配置可用的生成 API Key，并在“系统状态”确认 Key 池可用。</li><li>打开“图片创作”或“视频创作”，输入任务名称和 Prompt，选择模型与参数。</li><li>确认生成数量与参考价格后提交，在“任务中心”查看进度与结果。</li></ol><p>生成请求可能产生费用。参考价格仅供估算，以供应商实际计费为准。</p></section>
             <section class="panel guide-article" id="guide-assets"><h2>导入参考素材</h2><ol><li>打开“素材库”，点击“选择文件导入”，选择本地图片或视频。</li><li>回到创作页，在模型说明下方点击“参考素材 → 选择素材”，勾选并应用。</li><li>同一批次中的所有 Prompt 共享这组素材；切换模型后请重新检查类型和数量限制。</li></ol><p>素材库支持 PNG、JPG、WebP、MP4、MOV、WebM、M4V。当前参考素材传输限制为每个文件 20 MB；模型和供应商可能有更严格限制。参考输入协议尚未逐模型实测，请先做小批量验证，避免直接提交大批次。</p></section>
-            <section class="panel guide-article" id="guide-create"><h2>创建图片或视频任务</h2><p>每行填写一条 Prompt，重复行会去重。填写任务名称、模型、尺寸，以及视频时长等参数；“每条 Prompt 生成”决定每条生成的数量。可用文件夹选择器设置输出位置，留空使用默认位置。</p><p>点击创建并核对确认框。页面关闭后，只要本地后台服务继续运行，任务仍会执行；关闭服务或电脑则不能继续处理。</p></section>
-            <section class="panel guide-article" id="guide-prompts"><h2>批量 Prompt 与 ZIP</h2><p>创作页“导入 Prompt 文件”支持 TXT、CSV、XLSX、JSONL 和 ZIP。TXT 每行一条；CSV / XLSX 读取名为 prompt 的列；JSONL 每行一个 JSON 对象，例如：</p><pre><code>{"prompt":"一只暹罗猫坐在窗边"}
+            <section class="panel guide-article" id="guide-create"><h2>创建图片或视频任务</h2><p>每行填写一条 Prompt，普通文本中的重复行会去重。选择文生或参考图模式，填写任务名称、模型、尺寸，以及视频时长等参数；“每条 Prompt 生成”决定每条生成的数量。可用文件夹选择器设置输出位置，留空使用默认位置。</p><p>点击创建并核对确认框。页面关闭后，只要本地后台服务继续运行，任务仍会执行；关闭服务或电脑则不能继续处理。</p></section>
+            <section class="panel guide-article" id="guide-prompts"><h2>批量 Prompt 与 ZIP</h2><p>创作页“导入 Prompt 文件”支持 TXT、CSV、XLSX、JSONL 和 ZIP。TXT 保存为 UTF-8，每行一条，例如：</p><pre><code>窗边的猫
+花园中的猫</code></pre><p>CSV 保存为 UTF-8；XLSX 的第一个工作表使用相同表头。优先读取名为 prompt 的列（没有时取第一列）：</p><pre><code>prompt
+窗边的猫
+花园中的猫</code></pre><p>JSONL 使用 UTF-8，每行一个 JSON 对象，例如：</p><pre><code>{"prompt":"一只暹罗猫坐在窗边"}
 {"prompt":"一只暹罗猫在花园散步"}</code></pre><h3>例子：同一张参考图生成两张图</h3><ol><li>准备本地图片 <code>cat.png</code>，到“素材库”选择并导入它。</li><li>在记事本新建 <code>prompts.txt</code>，输入下面两行，以 UTF-8 保存：</li></ol><pre><code>参考图片中的猫，坐在窗边，晨光
-参考图片中的猫，在花园散步，柔和光线</code></pre><ol start="3"><li>右键 <code>prompts.txt</code>：Windows 选择“发送到 → 压缩(zipped)文件夹”（Windows 11 可选择“压缩为 ZIP 文件”）；macOS 选择“压缩”。</li><li>在图片创作页通过“导入 Prompt 文件”选择 ZIP；填写任务名称，选择模型和画布尺寸。</li><li>在模型说明下点击“选择素材”，勾选刚导入的 <code>cat.png</code> 并应用。“每条 Prompt 生成”设为 1，确认预计生成 2 张后提交。</li></ol><p>这两条 Prompt 会共享同一张参考图。ZIP 中即使放入图片，也<strong>不会</strong>自动导入素材库；需要使用素材库单独导入。想让每条 Prompt 对应不同图片，目前需要分批创建任务；ZIP 逐条配对尚未实现。</p><h3>清单格式与限制</h3><p>ZIP 中可包含 <code>jobs.jsonl</code>、<code>prompts.jsonl</code>、<code>prompts.txt</code>、<code>prompts.csv</code> 或 <code>prompts.xlsx</code>。若有多个清单，优先读取 jobs.jsonl。ZIP 最多 2000 个文件、解压后总计不超过 50 MB；仅提取 Prompt 字段，其他映射信息不会生效。</p></section>
+参考图片中的猫，在花园散步，柔和光线</code></pre><ol start="3"><li>右键 <code>prompts.txt</code>：Windows 选择“发送到 → 压缩(zipped)文件夹”（Windows 11 可选择“压缩为 ZIP 文件”）；macOS 选择“压缩”。</li><li>在图片创作页通过“导入 Prompt 文件”选择 ZIP；填写任务名称，选择模型和画布尺寸。</li><li>在模型说明下点击“选择素材”，勾选刚导入的 <code>cat.png</code> 并应用。“每条 Prompt 生成”设为 1，确认预计生成 2 张后提交。</li></ol><p>这两条 Prompt 会共享同一张参考图。ZIP 中即使放入图片，也<strong>不会</strong>自动导入素材库；需要使用素材库单独导入。</p><h3>每条 Prompt 指定不同参考图</h3><p>在素材库导入图片，点击素材卡片上的“复制素材 ID”。将下例 ID 替换为实际 ID，保存为 UTF-8 的 <code>prompts.jsonl</code>，或直接粘贴到 Prompt 输入框。每行是一个完整 JSON 对象，images 数组按顺序传递；空数组表示不使用参考图。不要同时选择共享素材。</p><pre><code>{"prompt":"保留第一张图的主体，使用第二张图的背景","images":["asset:替换为主体ID","asset:替换为背景ID"]}
+{"prompt":"为另一件商品生成海报","images":["asset:替换为商品ID"]}
+{"prompt":"一只猫在窗边","images":[]}</code></pre><p>前两行可在参考图模式提交；空数组的第三行请在文生模式单独提交。图片和视频创作都支持这种 JSONL；仅支持图片素材 ID，角色通过 Prompt 描述。相同 Prompt 的不同有序素材组合会分别执行。不要将素材映射 JSONL 放入 ZIP，系统会拒绝导入以免丢失映射。</p><h3>用界面逐条绑定和排序</h3><ol><li>导入素材后，切换到参考图模式，输入多行 Prompt。每行会在下方显示为独立任务，每页 20 行。</li><li>点击某行的“选择或排序参考图”，可按文件名搜索、翻页，依次勾选素材；点击预览查看图片，用上下箭头调整顺序。</li><li>点击“应用选择”保存；点击“取消”保留原有绑定。需要相同素材时，可点击“选择图片并应用到全部任务”，确认覆盖后仍可逐条修改。</li><li>填写模型等设置并提交。确认框可以展开查看每条任务及其素材顺序；系统会先检查素材是否存在以及模型数量限制。</li></ol><p>切换模式不会删除输入，含参考图的逐条 JSONL 必须切回参考图模式提交。导入 JSONL 可在任务行编辑；编辑结果会同步回输入框。相同 Prompt 与相同有序素材组合去重，素材顺序不同则视为不同任务。</p><h3>其他格式与限制</h3><p>TXT 每行一条；CSV / XLSX 读取 prompt 列；JSONL 每行一个对象。ZIP 中可包含 <code>jobs.jsonl</code>、<code>prompts.jsonl</code>、<code>prompts.txt</code>、<code>prompts.csv</code> 或 <code>prompts.xlsx</code>。若有多个清单，优先读取 jobs.jsonl。ZIP 最多 2000 个文件、解压后总计不超过 50 MB；仅提取 Prompt 字段。</p></section>
             <section class="panel guide-article" id="guide-tasks"><h2>任务与结果</h2><p>在“任务中心”查看排队、运行、成功及失败状态，打开任务查看详情、预览和输出位置。停止任务会阻止后续排队项；已提交给供应商的请求可能仍会完成并计费。失败项可重试；修改参数重新提交前，请确认参考素材是否仍然保留。</p></section>
             <section class="panel guide-article" id="guide-agent"><h2>创作助手</h2><p>点击顶部“创作助手”，描述用途、主体、场景、风格、数量和限制。按提示补充需求，确认需求单后生成并审校提示词，再选择应用到创作页或按界面提示提交。需要配置 DeepSeek API Key；对话内容会发送至 DeepSeek。</p></section>
             <section class="panel guide-article" id="guide-faq"><h2>常见问题</h2><details><summary>为什么没有参考素材入口？</summary><p>确认后台服务已更新，刷新页面并选择支持参考输入的模型；云端模式不提供本地素材库。</p></details><details><summary>为什么素材提交失败？</summary><p>检查文件大小、格式、模型限制及供应商返回的错误。参考输入协议尚未逐模型验证，部分模型可能不接受当前传输方式。</p></details><details><summary>为什么页面没有样式或一直连接？</summary><p>请通过正在运行的服务地址访问，不要直接双击打开 static/index.html；确认后台服务仍在运行。</p></details></section>
@@ -202,7 +211,7 @@
   <div class="modal-backdrop" id="referencePickerModal" aria-hidden="true">
     <section class="auth-card reference-picker" role="dialog" aria-modal="true" aria-labelledby="referencePickerTitle">
       <span class="step">参考素材</span><h2 id="referencePickerTitle">选择参考素材</h2>
-      <p id="referencePickerHint"></p><div class="reference-picker-list" id="referencePickerList"></div>
+      <p id="referencePickerHint"></p><input id="referencePickerSearch" type="search" placeholder="搜索素材文件名"><div id="referencePickerSelected"></div><div class="reference-picker-list" id="referencePickerList"></div><div class="pagination" id="referencePickerPagination"></div>
       <div class="confirm-actions"><button class="secondary-button" id="referencePickerCancel" type="button">取消</button><button class="primary-button" id="referencePickerApply" type="button"><span>应用选择</span><b>→</b></button></div>
     </section>
   </div>
@@ -245,7 +254,7 @@
     </div>
     <form id="agentChatForm" class="agent-composer"><label class="field"><span>你的需求或补充</span><textarea id="agentInput" rows="3" maxlength="8000" placeholder="例如：20张超市购物监控图，取货的手与上半身可见，不描述面部" required></textarea></label><div class="agent-actions"><button id="agentNew" class="text-button" type="button">新对话</button><button id="agentStop" class="secondary-button" type="button" hidden>停止处理</button><button id="agentSend" class="primary-button" type="submit">发送需求</button></div></form>
   </aside>
-  <script src="/assets/app.js?v=5.12.2" defer></script>
-  <script src="/assets/creative-agent.js?v=5.12.2" defer></script>
+  <script src="/assets/app.js?v=5.12.3" defer></script>
+  <script src="/assets/creative-agent.js?v=5.12.3" defer></script>
 </body>
 </html>

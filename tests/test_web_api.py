@@ -401,6 +401,42 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["total"], 2)
 
+    def test_ordered_reference_rows_remain_distinct(self):
+        ids = []
+        for color in ("red", "blue"):
+            image = BytesIO()
+            Image.new("RGB", (8, 8), color).save(image, "PNG")
+            result = self.client.post("/api/assets", files={"file": (f"{color}.png", image.getvalue(), "image/png")})
+            ids.append(result.json()["asset"]["id"])
+        for endpoint, payload in (
+            ("/api/batches", {"kind":"prompt_batch", "title":"映射图", "model":"gpt-image-2", "size":"1024x1024"}),
+            ("/api/video-batches", {"title":"映射视频", "model":"gemini_omni_flash", "size":"16:9", "seconds":10}),
+        ):
+            payload["rows"] = [{"prompt":"相同提示词", "images":ids}, {"prompt":"相同提示词", "images":list(reversed(ids))}]
+            response = self.client.post(endpoint, json=payload)
+            self.assertEqual(response.status_code, 200, response.text)
+            items = self.store.list_items(response.json()["id"])
+            self.assertEqual([[ref["asset_id"] for ref in item["input_assets"]] for item in items], [ids, list(reversed(ids))])
+
+    def test_preflight_validates_all_rows_without_creating_tasks(self):
+        payload = {"kind":"prompt_batch", "title":"检查", "model":"gpt-image-2", "size":"1024x1024", "rows":[{"prompt":"第一条", "images":[]}, {"prompt":"第二条", "images":["asset:missing"]}]}
+        result = self.client.post("/api/batches/validate", json=payload)
+        self.assertEqual(result.status_code, 400)
+        self.mock_manager.submit.assert_not_called()
+        payload["rows"][1]["images"] = []
+        result = self.client.post("/api/batches/validate", json=payload)
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual([item["prompt"] for item in result.json()["items"]], ["第一条", "第二条"])
+        self.mock_manager.submit.assert_not_called()
+
+    def test_zip_rejects_per_row_image_mapping(self):
+        bundle = BytesIO()
+        with zipfile.ZipFile(bundle, "w") as archive:
+            archive.writestr("jobs.jsonl", '{"prompt":"x","images":["asset:example"]}\n')
+        response = self.client.post("/api/uploads/prompts", files={"file": ("x.zip", bundle.getvalue(), "application/zip")})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("直接导入 JSONL", response.json()["detail"])
+
     def test_legacy_reference_batch_cannot_be_retried(self):
         batch_id = self.store.create_batch(
             "quick", "legacy", "gpt-image-2", "1024x1024",
