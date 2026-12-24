@@ -388,8 +388,24 @@ async def upload_prompts(file: UploadFile = File(...)):
     token = f"prompt_{uuid.uuid4().hex}{suffix}"
     destination = UPLOAD_ROOT / token
     try:
-        destination.write_bytes(await file.read())
-        prompts = parse_prompt_archive(str(destination)) if suffix in PROMPT_ARCHIVE_EXTS else parse_prompt_file(str(destination))
+        with destination.open("wb") as out:
+            while chunk := await file.read(1024 * 1024):
+                if out.tell() + len(chunk) > 52 * 1024 * 1024:
+                    raise HTTPException(status_code=413, detail="上传文件过大")
+                out.write(chunk)
+        def import_image(name, data):
+            _require_local_asset_library()
+            if len(data) > MAX_ASSET_UPLOAD_BYTES:
+                raise ValueError(f"素材过大：{name}")
+            staged = asset_store.staging_path(name)
+            try:
+                staged.write_bytes(data)
+                return asset_store.import_staged_file(staged, name)[0]["id"]
+            finally:
+                staged.unlink(missing_ok=True)
+        prompts = parse_prompt_archive(str(destination), import_image) if suffix in PROMPT_ARCHIVE_EXTS else parse_prompt_file(str(destination))
+        if prompts and isinstance(prompts[0], dict):
+            return {"rows": prompts, "count": len(prompts)}
     except (ValueError, ImportError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     finally:
@@ -487,6 +503,27 @@ def record_asset_link(asset_id: str, payload: AssetLinkCreate):
     except AssetNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return {"ok": True}
+
+
+class AssetRemoval(BaseModel):
+    ids: list[str] = Field(default_factory=list)
+    clear_all: bool = False
+
+
+@app.post("/api/assets/bulk-delete", dependencies=[Depends(require_access)])
+def bulk_delete_assets(payload: AssetRemoval):
+    _require_local_asset_library()
+    if payload.clear_all == bool(payload.ids):
+        raise HTTPException(status_code=400, detail="请选择指定素材或清空全库")
+    ids = asset_store.asset_ids() if payload.clear_all else set(payload.ids)
+    deleted = skipped = 0
+    for asset_id in ids:
+        try:
+            asset_store.delete_asset(asset_id)
+            deleted += 1
+        except (AssetInUseError, AssetNotFoundError):
+            skipped += 1
+    return {"deleted": deleted, "skipped": skipped}
 
 
 @app.delete("/api/assets/{asset_id}", dependencies=[Depends(require_access)])

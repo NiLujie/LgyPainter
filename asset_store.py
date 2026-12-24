@@ -253,15 +253,21 @@ class AssetStore:
                 "SELECT job_id, batch_id, created_at FROM asset_links WHERE asset_id=? ORDER BY created_at DESC",
                 (asset_id,)).fetchall()]
 
+    def asset_ids(self) -> list[str]:
+        self.initialize()
+        with self._connect() as conn:
+            return [row[0] for row in conn.execute("SELECT id FROM assets")]
+
     def delete_asset(self, asset_id: str) -> None:
         asset = self.get_asset(asset_id)
-        links = self.list_links(asset_id)
-        if links:
-            raise AssetInUseError("素材正在被任务引用，不能删除")
         stored = self.root / asset["stored_path"]
         thumbnail = self.root / asset["thumbnail_path"] if asset["thumbnail_path"] else None
         with self._connect() as conn:
-            conn.execute("DELETE FROM assets WHERE id=?", (asset_id,))
+            changed = conn.execute(
+                "DELETE FROM assets WHERE id=? AND NOT EXISTS "
+                "(SELECT 1 FROM asset_links WHERE asset_id=?)", (asset_id, asset_id)).rowcount
+            if not changed:
+                raise AssetInUseError("素材已不存在或正在被任务引用，不能删除")
         stored.unlink(missing_ok=True)
         if thumbnail:
             thumbnail.unlink(missing_ok=True)

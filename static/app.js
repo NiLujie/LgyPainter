@@ -125,6 +125,9 @@ async function loadAssets() {
 
 function renderAssets() {
   const root = $("#assetGrid");
+  const managing = $("#manageAssets").checked;
+  $("#assetBulkTools").hidden = !managing;
+  updateBulkCount();
   const pagination = state.assetPagination;
   $("#assetSummary").textContent = pagination?.total ? `共 ${pagination.total} 个本地素材` : "";
   if (!state.assets.length) {
@@ -133,6 +136,7 @@ function renderAssets() {
     return;
   }
   root.innerHTML = state.assets.map(asset => `<article class="asset-card">
+    ${managing ? `<label><input type="checkbox" data-select-asset="${escapeHtml(asset.id)}" ${selectedAssetIds.has(asset.id) ? "checked" : ""}> 选择</label>` : ""}
     <button class="asset-thumb" type="button" data-asset-preview="${escapeHtml(asset.id)}" aria-label="预览 ${escapeHtml(asset.filename)}">
       <img data-asset-thumbnail="${escapeHtml(asset.id)}" alt="${escapeHtml(asset.filename)}">
       <span>${asset.kind === "video" ? "▶ 视频" : "图片"}</span>
@@ -174,6 +178,20 @@ async function editAssetTags(assetId) {
   try {
     await api(`/api/assets/${encodeURIComponent(assetId)}/tags`, {method:"PUT", body:JSON.stringify({tags:value.split(",").map(item => item.trim()).filter(Boolean)})});
     toast("素材标签已更新", "success"); await loadAssets();
+  } catch (error) { toast(error.message, "error"); }
+}
+
+const selectedAssetIds = new Set();
+function updateBulkCount() {
+  $("#removeSelected").disabled = !selectedAssetIds.size;
+  $("#removeSelected").textContent = `删除选中（${selectedAssetIds.size}）`;
+}
+async function removeAssetGroup(all) {
+  if (!window.confirm(all ? "清空整个素材库（不限当前页和筛选）？被任务引用的素材将保留，删除不可撤销。" : `删除选中的 ${selectedAssetIds.size} 个素材？被任务引用的素材将保留，删除不可撤销。`)) return;
+  try {
+    const result = await api("/api/assets/bulk-delete", {method:"POST", body:JSON.stringify(all ? {clear_all:true} : {ids:[...selectedAssetIds]})});
+    selectedAssetIds.clear(); state.assetPage = 1; await loadAssets();
+    toast(`已删除 ${result.deleted} 个，跳过 ${result.skipped} 个`, "success");
   } catch (error) { toast(error.message, "error"); }
 }
 
@@ -226,7 +244,7 @@ function referenceInputAssets(media) {
 function renderReferenceControl(media) {
   const root = $(`#${media}ReferenceControl`);
   if (!root || !state.config) return;
-  root.hidden = $(`#${media}Mode`).value !== "reference";
+  root.hidden = !$(`#${media}Mode`).checked;
   const rules = referenceRules(media);
   const supported = Object.entries(rules).filter(([kind, rule]) => ["images", "videos", "audios"].includes(kind) && rule?.status && rule.status !== "unsupported");
   const selected = state.referenceSelections[media];
@@ -390,7 +408,11 @@ function renderSystem(pool) {
   }).join("") : `<div class="muted">暂无 Key 状态</div>`;
 }
 
+let latestBatchRequest = 0, displayedBatchRequest = 0;
+const batchQueryKey = () => JSON.stringify([state.taskPage, state.taskPageSize, state.taskFilter, state.mediaFilter, state.includeArchived]);
 async function loadBatches() {
+  const request = ++latestBatchRequest;
+  const queryKey = batchQueryKey();
   try {
     const params = new URLSearchParams();
     params.set("page", state.taskPage);
@@ -399,6 +421,8 @@ async function loadBatches() {
     if (state.mediaFilter) params.set("media_type", state.mediaFilter);
     if (state.includeArchived) params.set("include_archived", "true");
     const result = await api(`/api/batches?${params}`);
+    if (queryKey !== batchQueryKey() || request < displayedBatchRequest) return;
+    displayedBatchRequest = request;
     state.batches = result.batches;
     state.taskPagination = result.pagination;
     renderTasks();
@@ -661,6 +685,7 @@ function writeRows(media, rows) {
 }
 function renderBatchRows(media) {
   const root = $(`#${media}Rows`);
+  root.classList.toggle("text-only", !$(`#${media}Mode`).checked);
   let parsed; try { parsed = parsePromptRows(rowInput(media).value); } catch { root.innerHTML = ""; return; }
   const rawCount = rowInput(media).value.split(/\r\n|\r|\n/).filter(line => line.trim()).length;
   const rows = parsed.rows.length ? parsed.rows : parsed.prompts.map(prompt => ({prompt, images:[]}));
@@ -672,12 +697,12 @@ function renderBatchRows(media) {
   root.querySelectorAll("[data-row-page]").forEach(button => button.addEventListener("click", () => { state.rowPages[media] += Number(button.dataset.rowPage); renderBatchRows(media); }));
   root.querySelectorAll("[data-row-select]").forEach(button => button.addEventListener("click", async () => {
     const index = Number(button.dataset.rowSelect);
-    if ($(`#${media}Mode`).value !== "reference") { toast("请先切换到参考图模式", "error"); return; }
+    if (!$(`#${media}Mode`).checked) { toast("请先切换到参考图模式", "error"); return; }
     try { const initial = await Promise.all(rows[index].images.map(id => api(`/api/assets/${encodeURIComponent(id)}`))); await openReferencePicker(media, initial, selected => { rows[index].images = selected.map(asset => asset.id); writeRows(media, rows); }); }
     catch (error) { toast(error.message, "error"); }
   }));
   root.querySelector("[data-row-apply-all]").onclick = async () => {
-    if ($(`#${media}Mode`).value !== "reference") { toast("请先切换到参考图模式", "error"); return; }
+    if (!$(`#${media}Mode`).checked) { toast("请先切换到参考图模式", "error"); return; }
     await openReferencePicker(media, [], selected => { if (selected.length && window.confirm(`将所选 ${selected.length} 张图片覆盖应用到全部 ${rows.length} 条任务？`)) { rows.forEach(row => { row.images = selected.map(asset => asset.id); }); writeRows(media, rows); } });
   };
 }
@@ -706,16 +731,16 @@ async function submitVideo(event) {
       size:$("#videoSize").value, resolution:$("#videoResolution").value || "",
       fps: Number($("#videoFps")?.value) || null,
       output_root:$("#videoOutputRoot").value.trim(),
-      input_assets:$("#videoMode").value === "reference" && !rows.length ? referenceInputAssets("video") : [],
-      rows:$("#videoMode").value === "text" ? rows.map(row => ({...row, images:[]})) : rows,
+      input_assets:$("#videoMode").checked && !rows.length ? referenceInputAssets("video") : [],
+      rows:!$("#videoMode").checked ? rows.map(row => ({...row, images:[]})) : rows,
     };
     if (capability.supports_generate_audio) {
       payload.generate_audio = $("#videoGenerateAudio").checked;
     }
     if (!payload.title) { $("#videoTitle").focus(); throw new Error("请填写任务名称"); }
     if (!prompts.length) { $("#videoPrompts").focus(); throw new Error("请至少填写一条视频 Prompt"); }
-    if ($("#videoMode").value === "text" && rows.some(row => row.images.length)) throw new Error("当前行含参考图，切换到参考图模式后提交；文生模式不会删除已绑定素材");
-    if ($("#videoMode").value === "reference" && (rows.length ? rows.some(row => !row.images.length) : !payload.input_assets.length)) throw new Error("参考图模式下每条任务都需要参考图");
+    if (!$("#videoMode").checked && rows.some(row => row.images.length)) throw new Error("当前行含参考图，切换到参考图模式后提交；文生模式不会删除已绑定素材");
+    if ($("#videoMode").checked && (rows.length ? rows.some(row => !row.images.length) : !payload.input_assets.length)) throw new Error("参考图模式下每条任务都需要参考图");
     const validated = await api("/api/video-batches/validate", {method:"POST", body:JSON.stringify(payload)});
     const confirmed = await confirmCreation({
       media:"视频", title:payload.title, promptCount:prompts.length, total:prompts.length * payload.count_per_prompt,
@@ -846,13 +871,13 @@ async function submitImage(event) {
       prompt:"", prompts,
       count_per_prompt:Number($("#quickCount").value),
       output_root:$("#imageOutputRoot").value.trim(),
-      input_assets:$("#imageMode").value === "reference" && !rows.length ? referenceInputAssets("image") : [],
-      rows:$("#imageMode").value === "text" ? rows.map(row => ({...row, images:[]})) : rows,
+      input_assets:$("#imageMode").checked && !rows.length ? referenceInputAssets("image") : [],
+      rows:!$("#imageMode").checked ? rows.map(row => ({...row, images:[]})) : rows,
     };
     if (!payload.title) { $("#imageTitle").focus(); throw new Error("请填写任务名称"); }
     if (!prompts.length) { $("#batchPrompts").focus(); throw new Error("请至少填写一条图片 Prompt"); }
-    if ($("#imageMode").value === "text" && rows.some(row => row.images.length)) throw new Error("当前行含参考图，切换到参考图模式后提交；文生模式不会删除已绑定素材");
-    if ($("#imageMode").value === "reference" && (rows.length ? rows.some(row => !row.images.length) : !payload.input_assets.length)) throw new Error("参考图模式下每条任务都需要参考图");
+    if (!$("#imageMode").checked && rows.some(row => row.images.length)) throw new Error("当前行含参考图，切换到参考图模式后提交；文生模式不会删除已绑定素材");
+    if ($("#imageMode").checked && (rows.length ? rows.some(row => !row.images.length) : !payload.input_assets.length)) throw new Error("参考图模式下每条任务都需要参考图");
     const validated = await api("/api/batches/validate", {method:"POST", body:JSON.stringify(payload)});
     const model = state.config.image_models[payload.model];
     const confirmed = await confirmCreation({
@@ -932,11 +957,21 @@ async function importPromptFile(file, target, updateEstimate) {
     try { const content = await file.text(); parsePromptRows(content); $(target).value = content; updateEstimate(); toast("JSONL 已导入，请确认每行素材 ID", "success"); } catch (error) { toast(error.message, "error"); } return;
   }
   const form = new FormData(); form.append("file", file);
-  try { const result = await api("/api/uploads/prompts", {method:"POST", body:form}); $(target).value = result.prompts.join("\n"); updateEstimate(); toast(`已导入 ${result.count} 条 Prompt`, "success"); }
+  try { const result = await api("/api/uploads/prompts", {method:"POST", body:form}); if (result.rows) { const media = target === "#batchPrompts" ? "image" : "video"; $(`#${media}Mode`).checked = result.rows.some(row => row.images.length); renderReferenceControl(media); $(target).value = result.rows.map(row => JSON.stringify(row)).join("\n"); } else { $(target).value = result.prompts.join("\n"); } updateEstimate(); toast(`已导入 ${result.count} 条 Prompt`, "success"); }
   catch (error) { toast(error.message, "error"); }
 }
 
 function bindEvents() {
+  $("#manageAssets").onchange = () => { selectedAssetIds.clear(); renderAssets(); };
+  $("#assetGrid").onchange = event => {
+    const id = event.target.dataset.selectAsset;
+    if (!id) return;
+    if (event.target.checked) selectedAssetIds.add(id); else selectedAssetIds.delete(id);
+    updateBulkCount();
+  };
+  $("#selectPageAssets").onclick = () => { state.assets.forEach(asset => selectedAssetIds.add(asset.id)); renderAssets(); };
+  $("#removeSelected").onclick = () => removeAssetGroup(false);
+  $("#clearAssets").onclick = () => removeAssetGroup(true);
   $$(".nav-item").forEach(item => item.addEventListener("click", () => switchView(item.dataset.view)));
   $$(".guide-nav a").forEach(link => link.addEventListener("click", event => { event.preventDefault(); document.getElementById(link.getAttribute("href").slice(1))?.scrollIntoView({behavior:"smooth"}); }));
   $$('[data-go]').forEach(item => item.addEventListener("click", () => switchView(item.dataset.go)));
@@ -955,7 +990,7 @@ function bindEvents() {
   window.addEventListener("scroll", () => $("#backToTop").classList.toggle("visible", window.scrollY > 420));
   $("#imageForm").addEventListener("submit", submitImage);
   $("#videoForm").addEventListener("submit", submitVideo);
-  for (const media of ["image", "video"]) $(`#${media}Mode`).addEventListener("change", () => renderReferenceControl(media));
+  for (const media of ["image", "video"]) $(`#${media}Mode`).addEventListener("change", () => { renderReferenceControl(media); renderBatchRows(media); });
   $("#videoPrompts").addEventListener("input", updateVideoEstimate); $("#videoCount").addEventListener("input", updateVideoEstimate);
   $("#batchPrompts").addEventListener("input", updateImageEstimate); $("#quickCount").addEventListener("input", updateImageEstimate);
   $("#promptFile").addEventListener("change", event => event.target.files[0] && importPromptFile(event.target.files[0], "#batchPrompts", updateImageEstimate));

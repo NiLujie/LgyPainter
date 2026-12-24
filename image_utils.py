@@ -94,14 +94,8 @@ def parse_prompt_file(file_path: str) -> list[str]:
     return result
 
 
-def parse_prompt_archive(file_path: str) -> list[str]:
-    """Read prompts from one manifest inside a ZIP without extracting its contents.
-
-    Supported manifest names are ``jobs.jsonl`` and ``prompts.<ext>``.  A ZIP is
-    intentionally a prompt-bundle transport at this boundary; reference-media
-    mapping requires a GenerationJob JSONL manifest and is not guessed from
-    filenames.
-    """
+def parse_prompt_archive(file_path: str, import_image):
+    """Resolve ordered image paths relative to the manifest, never to the host."""
     try:
         with zipfile.ZipFile(file_path) as archive:
             members = [member for member in archive.infolist() if not member.is_dir()]
@@ -123,14 +117,36 @@ def parse_prompt_archive(file_path: str) -> list[str]:
             suffix = Path(manifest.filename).suffix.lower()
             content = archive.read(manifest)
             if suffix == ".jsonl":
-                for line in content.decode("utf-8-sig").splitlines():
-                    if line.strip():
-                        try:
-                            row = json.loads(line)
-                        except json.JSONDecodeError as exc:
-                            raise ValueError("ZIP 中的 JSONL 格式无效") from exc
-                        if isinstance(row, dict) and "images" in row:
-                            raise ValueError("ZIP 暂不支持逐条素材映射，请直接导入 JSONL 文件")
+                rows = [json.loads(line) for line in content.decode("utf-8-sig").splitlines() if line.strip()]
+                if any(isinstance(row, dict) and "images" in row for row in rows):
+                    from PIL import Image
+                    from io import BytesIO
+                    from pathlib import PurePosixPath
+                    entries = {m.filename: m for m in members}
+                    if len(entries) != len(members):
+                        raise ValueError("ZIP 含重名文件")
+                    base = PurePosixPath(manifest.filename).parent
+                    targets = {}
+                    for index, row in enumerate(rows, 1):
+                        if not isinstance(row, dict) or set(row) - {"prompt", "images"} or not isinstance(row.get("prompt"), str) or not row["prompt"].strip() or not isinstance(row.get("images", []), list):
+                            raise ValueError(f"第 {index} 行需要 prompt 和有序 images 数组")
+                        for name in row.get("images", []):
+                            if not isinstance(name, str) or any(p in {"", ".", ".."} for p in name.split("/")) or "\\" in name or ":" in name:
+                                raise ValueError(f"第 {index} 行请填写包内相对路径；已有素材 ID 请直接导入 JSONL")
+                            member = entries.get(str(base / name))
+                            if not member or PurePosixPath(name).suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp"}:
+                                raise ValueError(f"第 {index} 行找不到支持的图片：{name}")
+                            if name not in targets:
+                                try:
+                                    with Image.open(BytesIO(archive.read(member))) as img:
+                                        if img.format not in {"JPEG", "PNG", "WEBP"}:
+                                            raise ValueError("不支持的图片")
+                                        img.verify()
+                                except (OSError, ValueError, Image.DecompressionBombError) as exc:
+                                    raise ValueError(f"第 {index} 行图片无效：{name}") from exc
+                                targets[name] = member
+                    ids = {name: import_image(PurePosixPath(name).name, archive.read(member)) for name, member in targets.items()}
+                    return [{"prompt":row["prompt"].strip(), "images":[ids[n] for n in row.get("images", [])]} for row in rows]
             with tempfile.TemporaryDirectory() as temporary:
                 destination = Path(temporary) / f"prompts{suffix}"
                 destination.write_bytes(content)

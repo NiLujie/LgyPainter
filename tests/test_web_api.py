@@ -1,4 +1,5 @@
 import os
+import json
 import tempfile
 import unittest
 import zipfile
@@ -429,7 +430,56 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual([item["prompt"] for item in result.json()["items"]], ["第一条", "第二条"])
         self.mock_manager.submit.assert_not_called()
 
-    def test_zip_rejects_per_row_image_mapping(self):
+    def test_zip_resolves_ordered_paths_before_batch_creation(self):
+        bundle = BytesIO()
+        paths = ["pics/a.png", "pics/b.png"]
+        rows = [{"prompt": "same", "images": names} for names in (paths, paths[::-1])]
+        with zipfile.ZipFile(bundle, "w") as archive:
+            archive.writestr("project/jobs.jsonl", "\n".join(map(json.dumps, rows)))
+            for name, color in zip(paths, ("green", "blue")):
+                buffer = BytesIO()
+                Image.new("RGB", (8, 8), color).save(buffer, "PNG")
+                archive.writestr("project/" + name, buffer.getvalue())
+        imported = self.client.post("/api/uploads/prompts", files={"file": ("x.zip", bundle.getvalue())})
+        self.assertEqual(imported.status_code, 200, imported.text)
+        mapped = imported.json()["rows"]
+        ids = mapped[0]["images"]
+        self.assertEqual([self.asset_store.get_asset(i)["filename"] for i in ids], ["a.png", "b.png"])
+        self.assertEqual(mapped[1]["images"], ids[::-1])
+        for endpoint, payload in (
+            ("/api/batches", {"kind":"prompt_batch", "title":"image", "model":"gpt-image-2", "size":"1024x1024"}),
+            ("/api/video-batches", {"title":"video", "model":"gemini_omni_flash", "size":"16:9", "seconds":10}),
+        ):
+            for mode, items in (("reference", mapped), ("text", [{"prompt":"text","images":[]}])):
+                result = self.client.post(endpoint, json={**payload, "rows":items})
+                self.assertEqual(result.status_code, 200, result.text)
+                self.assertEqual(result.json()["total"], len(items))
+        for kind in ("image", "video"):
+            for mode in ("text", "reference"):
+                page = self.client.get(f"/api/batches?media_type={mode}_{kind}&status=queued").json()
+                self.assertEqual(page["pagination"]["total"], 1)
+                self.assertEqual(page["batches"][0]["media_type"], kind)
+                self.assertEqual(page["batches"][0]["has_references"], mode == "reference")
+        self.assertEqual(self.client.post("/api/assets/bulk-delete", json={"clear_all":True}).json(), {"deleted":0, "skipped":2})
+
+    def test_bulk_removal_and_missing_zip_path(self):
+        ids = []
+        for color in ("red", "blue"):
+            image = BytesIO()
+            Image.new("RGB", (8, 8), color).save(image, "PNG")
+            ids.append(self.client.post("/api/assets", files={"file": ("x.png", image.getvalue())}).json()["asset"]["id"])
+        self.assertEqual(self.client.post("/api/assets/bulk-delete", json={"ids":ids[:1]}).json()["deleted"], 1)
+        self.assertEqual(self.asset_store.asset_ids(), ids[1:])
+        self.assertEqual(self.client.post("/api/assets/bulk-delete", json={"clear_all":True}).json()["deleted"], 1)
+        bundle = BytesIO()
+        with zipfile.ZipFile(bundle, "w") as archive:
+            archive.writestr("jobs.jsonl", '{"prompt":"ok","images":["missing.png"]}')
+        result = self.client.post("/api/uploads/prompts", files={"file": ("x.zip", bundle.getvalue())})
+        self.assertEqual(result.status_code, 400)
+        self.assertIn("missing.png", result.json()["detail"])
+        self.assertFalse(self.asset_store.asset_ids())
+
+    def test_zip_requires_paths_instead_of_asset_ids(self):
         bundle = BytesIO()
         with zipfile.ZipFile(bundle, "w") as archive:
             archive.writestr("jobs.jsonl", '{"prompt":"x","images":["asset:example"]}\n')

@@ -260,6 +260,9 @@ class BatchStore:
         page_size = min(max(page_size, 1), 100)
         conditions: list[str] = []
         params: list = []
+        reference_exists = """EXISTS (SELECT 1 FROM generation_items gi
+            WHERE gi.batch_id = batches.id AND (json_array_length(gi.input_assets_json) > 0
+            OR json_array_length(gi.references_json) > 0))"""
         if status:
             if status == "failed":
                 conditions.append("status IN ('failed','partial','cancelled')")
@@ -273,7 +276,6 @@ class BatchStore:
             mode, kind = media_type.split("_", 1)
             conditions.append("media_type = ?")
             params.append(kind)
-            reference_exists = "EXISTS (SELECT 1 FROM generation_items gi WHERE gi.batch_id = batches.id AND (COALESCE(gi.input_assets_json, '[]') != '[]' OR COALESCE(gi.references_json, '[]') != '[]'))"
             conditions.append(reference_exists if mode == "reference" else f"NOT {reference_exists}")
         if not include_archived:
             cutoff = time.time() - max(archive_days, 1) * 86400
@@ -289,25 +291,16 @@ class BatchStore:
             pages = max((total + page_size - 1) // page_size, 1)
             page = min(page, pages)
             rows = conn.execute(
-                f"""SELECT * FROM batches {where}
+                f"""SELECT *, {reference_exists} AS has_references FROM batches {where}
                     ORDER BY created_at DESC LIMIT ? OFFSET ?""",
                 [*params, page_size, (page - 1) * page_size],
             ).fetchall()
         return {
-            "batches": [self._batch_with_reference_flag(row) for row in rows],
+            "batches": [dict(self._decode(row), has_references=bool(row["has_references"])) for row in rows],
             "pagination": {"page": page, "page_size": page_size, "total": total, "pages": pages},
             "archive_days": archive_days,
             "include_archived": include_archived,
         }
-
-    def _batch_with_reference_flag(self, row) -> dict:
-        batch = self._decode(row)
-        with self._connect() as conn:
-            batch["has_references"] = bool(conn.execute(
-                "SELECT 1 FROM generation_items WHERE batch_id=? AND (COALESCE(input_assets_json, '[]') != '[]' OR COALESCE(references_json, '[]') != '[]') LIMIT 1",
-                (batch["id"],),
-            ).fetchone())
-        return batch
 
     def list_batches(self, limit: int = 50, status: str | None = None,
                      media_type: str | None = None) -> list[dict]:
